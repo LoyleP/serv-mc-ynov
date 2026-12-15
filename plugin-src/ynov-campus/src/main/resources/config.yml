@@ -1,0 +1,52 @@
+# YnovCampus configuration.
+# Install the same jar on the lobby and the survival server; only "mode" differs.
+mode: lobby                 # lobby | survival
+lobby-server: lobby         # server names as written in velocity.toml
+survival-server: survival
+
+# Shared storage. SQLite file for local tests (both servers read the same file).
+# For the real network, switch to MariaDB, e.g. jdbc:mysql://host:3306/ynov
+database:
+  url: "jdbc:sqlite:../shared/campus.db"
+  user: ""
+  password: ""
+
+# Survival only. Spawn zones sit on a ring around 0,0 unless set with /campus setspawn <id>.
+spawn-world: world
+spawn-ring-radius: 2000
+zone-schematic: freesmpspawn.schem  # file in plugins/YnovCampus/zones/, pasted with /campus paste <id>
+# Only the island is kept: box {x1,y1,z1,x2,y2,z2} relative to the schematic's minimum corner.
+zone-crop: [83, 20, 83, 133, 90, 133]
+zone-surface-layer: 25              # schematic layer (relative Y) that ends up level with the ground
+zone-strip: ["minecraft:red_concrete", "minecraft:red_concrete_powder"]   # replaced by dirt
+zone-search-radius: 800             # how far from the ring point to look for flat dry land
+zone-protect-margin: 8              # extra blocks protected around each island
+# Arrival spot, relative to the island centre (x/z) and ground level (y), measured at Paris Ouest.
+zone-spawn: { dx: 14.99, dy: 12.6, dz: 8.9, yaw: 169.65 }
+
+# Draft list: confirm against the official Ynov campus list before launch.
+campuses:
+  - { id: paris-ouest,   name: "Paris Ouest (Nanterre)", icon: BLUE_BANNER }
+  - { id: paris-est,     name: "Paris Est (Chessy)",     icon: LIGHT_BLUE_BANNER }
+  - { id: lyon,          name: "Lyon",                   icon: RED_BANNER }
+  - { id: lille,         name: "Lille",                  icon: ORANGE_BANNER }
+  - { id: nantes,        name: "Nantes",                 icon: PURPLE_BANNER }
+  - { id: rennes,        name: "Rennes",                 icon: BLACK_BANNER }
+  - { id: bordeaux,      name: "Bordeaux",               icon: MAGENTA_BANNER }
+  - { id: toulouse,      name: "Toulouse",               icon: PINK_BANNER }
+  - { id: montpellier,   name: "Montpellier",            icon: YELLOW_BANNER }
+  - { id: aix,           name: "Aix-en-Provence",        icon: LIME_BANNER }
+  - { id: nice-sophia,   name: "Nice-Sophia",            icon: CYAN_BANNER }
+  - { id: rouen,         name: "Rouen",                  icon: BROWN_BANNER }
+  - { id: strasbourg,    name: "Strasbourg",             icon: GREEN_BANNER }
+  - { id: connect,       name: "Connect (en ligne)",     icon: WHITE_BANNER }
+
+messages:
+  menu-title: "<dark_blue>Choisis ton campus"
+  compass-name: "<gold>Choisir mon campus"
+  chosen: "<green>Campus choisi : <white>{campus}<green>. Direction le survival !"
+  locked: "<red>Tu as déjà commencé l'aventure avec un autre campus. Demande à un admin pour en changer."
+  already: "<gray>Ton campus : <white>{campus}<gray>. Tape <white>/play<gray> pour rejoindre le survival."
+  no-campus: "<red>Choisis d'abord ton campus dans le lobby."
+  welcome: "<green>Bienvenue dans la zone <white>{campus}<green> !"
+  error: "<red>Erreur interne, réessaie dans un instant."

@@ -1,0 +1,23 @@
+name: YnovCampus
+version: 0.1.0
+main: fr.ynov.campus.YnovCampusPlugin
+api-version: "26.3"
+softdepend: [WorldEdit]
+description: Campus selection in the lobby and campus spawn zones in the shared survival world.
+commands:
+  campus:
+    description: Open the campus menu (lobby) or manage campuses (admin).
+    usage: /campus [setspawn <id> | set <player> <id> | reload]
+  play:
+    description: Join the survival server with your chosen campus.
+    usage: /play
+permissions:
+  ynov.campus.admin:
+    description: Manage campuses and edit the lobby.
+    default: op
+  ynov.campus.build:
+    description: Edit blocks inside protected areas (lobby and campus spawn islands).
+    default: op
+  ynov.campus.bypass:
+    description: Join survival without choosing a campus.
+    default: false

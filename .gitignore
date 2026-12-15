@@ -1,0 +1,29 @@
+# Runtime, binaries and generated data
+.run/
+_backups/
+tools/
+db/
+spawn-extract*/
+node_modules/
+build/
+*.jar
+*.log
+*.db
+
+# Worlds, server state and anything that can hold secrets or personal data
+lobby/
+survival/
+velocity/
+shared/whitelist.json
+shared/ops.json
+
+# Third-party maps (BuiltByBit licenses forbid redistribution)
+*.schem
+*.rar
+*.zip
+
+# Keys and passwords
+*.password
+*.secret
+*.pem
+id_*
