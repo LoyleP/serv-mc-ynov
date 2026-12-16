@@ -5,7 +5,9 @@ a campus-selection plugin, Plan analytics on MariaDB.
 
 ## Contents
 - `plugin-src/ynov-campus/` : the YnovCampus plugin (`./build.sh` builds `build/YnovCampus.jar`).
-- `scripts/` : local network control (`servers.sh`), whitelist/ops/auth sync (`sync.py`), server ping (`mcping.py`).
+- `scripts/` : local network control (`servers.sh`), whitelist/ops/auth sync (`sync.py`), security checks run
+  before every start (`preflight.py`), server ping (`mcping.py`).
+- `deploy/harden-vps.sh` : first-boot hardening of the OVHcloud VPS. `docs/SECURITE.md` : security and connection setup.
 - `test-bot/` : end-to-end bot test of the campus flow (`testmode.py`, `test.js`).
 - `shared/*.example.json` : format of the real whitelist and ops files, which are kept out of git.
 

@@ -1,0 +1,65 @@
+# Sécurité et connexion
+
+Comment le réseau est protégé, et ce qu'il faut vérifier avant de l'ouvrir aux étudiants.
+
+## La chaîne de connexion
+
+```
+joueur ──(Internet, port 25565)──▶ Velocity ──(127.0.0.1, modern forwarding + secret)──▶ lobby / survival
+                                       │
+                         authentification Mojang (online-mode)
+```
+
+- **Velocity** est le seul point d'entrée public. Il vérifie le compte Microsoft/Mojang du joueur.
+- **lobby** et **survival** écoutent seulement sur `127.0.0.1` : personne ne peut s'y connecter sans passer par
+  Velocity. Leur `online-mode=false` est normal : c'est Velocity qui authentifie, puis il transmet l'identité
+  signée avec le secret partagé (*modern forwarding*), qu'un client ne peut pas falsifier.
+- La **whitelist** (`shared/whitelist.json`, recopiée par `sync.py`) filtre les joueurs autorisés.
+
+## Vérification automatique au démarrage
+
+`scripts/servers.sh start` lance `scripts/preflight.py`, qui **refuse de démarrer** si :
+
+| Contrôle | Pourquoi |
+|---|---|
+| `online-mode = true` dans `velocity.toml` (hors mode test) | Sinon n'importe qui prend le pseudo de n'importe qui |
+| `player-info-forwarding-mode = "modern"` | Seul mode de transfert d'identité qui ne se falsifie pas |
+| `forwarding.secret` présent, 32+ caractères, identique dans les deux `paper-global.yml` | Sinon le transfert d'identité est cassé ou devinable |
+| `white-list` et `enforce-whitelist` à `true` sur lobby et survival | Filtre des joueurs |
+| RCON coupé, ou mot de passe de 20+ caractères | RCON donne la console admin |
+| En production : mode test interdit, `server-ip=127.0.0.1`, backends locaux dans `velocity.toml` | Personne ne contourne Velocity |
+
+Il prévient aussi (sans bloquer) pour `force-key-authentication`, `login-ratelimit` et les ports *query*.
+
+La **production** est signalée par le fichier `.run/production` (créé par `deploy/harden-vps.sh`) ou par la
+variable `YNOV_ENV=production`. Sur une machine de production, `test-bot/testmode.py on` est refusé.
+
+Lancer la vérification à la main : `python3 -I scripts/preflight.py` (Python 3.11 ou plus).
+
+## Plugin YnovCampus
+
+- Anti-spam : 1,5 s minimum entre deux clics du menu campus ou deux `/play` d'un même joueur (chaque action
+  interroge la base).
+- Lobby verrouillé : pas de clic, glisser, jeter ou échange de main pour les non-admins.
+- Journal d'audit : chaque `/campus set | setspawn | paste | reload` est écrit dans la console avec son auteur
+  (`[audit]`).
+- Mot de passe de la base : variable d'environnement `YNOV_CAMPUS_DB_PASSWORD`, plutôt que `config.yml`.
+
+## Mise en ligne sur le VPS OVHcloud
+
+1. Installer une clé SSH (`ssh-copy-id`), puis lancer `sudo bash deploy/harden-vps.sh` : mises à jour automatiques,
+   utilisateur `minecraft`, pare-feu (SSH + 25565 seulement), fail2ban, SSH par clé uniquement.
+2. Copier le projet dans `/opt/ynov/serv-mc-ynov`, propriétaire `minecraft`. Ne jamais lancer les serveurs en root.
+3. MariaDB : `bind-address = 127.0.0.1`, un utilisateur dédié avec des droits sur la base `ynov` seulement.
+4. Générer le secret Velocity : `openssl rand -base64 48 | tr -d '\n' > velocity/forwarding.secret`, puis le
+   recopier dans `proxies.velocity.secret` des deux `paper-global.yml`.
+5. `sudo -u minecraft python3 -I scripts/preflight.py` doit afficher `ok`.
+6. Activer l'anti-DDoS OVH (inclus) et, si possible, le profil de filtrage « Minecraft » du pare-feu réseau OVH.
+
+`scripts/servers.sh` est écrit pour macOS (JDK dans `tools/jdk/Contents/Home`, MariaDB Homebrew) : il faudra
+l'adapter à Linux, idéalement avec un service systemd par serveur.
+
+## Limite actuelle
+
+La whitelist est remplie à la main. Pour tous les Ynov de France, il faudra vérifier automatiquement qu'un joueur
+est étudiant (voir les idées de features).
