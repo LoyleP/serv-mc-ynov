@@ -4,10 +4,12 @@ set -e
 cd "$(dirname "$0")"
 out="build/test-classes"
 rm -rf "$out" && mkdir -p "$out"
-javac --release 17 -d "$out" \
+javac --release 17 -encoding UTF-8 -d "$out" \
   src/main/java/fr/ynov/campus/VerificationCodes.java src/main/java/fr/ynov/campus/Mailer.java \
   src/main/java/fr/ynov/campus/PointsLedger.java src/main/java/fr/ynov/campus/ConnectionPool.java \
+  src/main/java/fr/ynov/campus/ChatGuard.java \
   src/test/java/fr/ynov/campus/*.java
 java -cp "$out" fr.ynov.campus.VerificationTest
 java -cp "$out" fr.ynov.campus.LeaderboardTest
 java -cp "$out" fr.ynov.campus.ConnectionPoolTest
+java -cp "$out" fr.ynov.campus.ChatGuardTest

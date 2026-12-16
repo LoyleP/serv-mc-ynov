@@ -42,6 +42,7 @@ verification:
   max-codes-per-player-per-hour: 3
   max-codes-per-email-per-hour: 3    # nobody can flood a student's inbox
   max-codes-per-minute: 20           # whole server, protects the SMTP account
+  kick-unverified-after-minutes: 10  # frees the slot of someone who never verifies; 0 = never
   smtp:
     host: ""                         # e.g. ssl0.ovh.net (OVH mail) or smtp-relay.brevo.com
     port: 587
@@ -59,6 +60,16 @@ verification:
     Tape /verify {code} dans le lobby. Il expire dans {minutes} minutes.
 
     Tu n'as rien demandé ? Ignore ce message : sans le code, personne ne peut utiliser ton adresse.
+
+# Abuse protection. Chat: more than max-messages in window-seconds mutes the player for mute-seconds; the same
+# message more than max-repeats times in repeat-window-seconds is blocked. Admins are not limited.
+anti-abuse:
+  chat:
+    max-messages: 5
+    window-seconds: 10
+    mute-seconds: 30
+    max-repeats: 2
+    repeat-window-seconds: 30
 
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
@@ -117,6 +128,10 @@ messages:
   ranking-unknown: "<red>Campus inconnu. Exemple : <white>/classement lyon"
   ranking-disabled: "<gray>Le classement n'est pas activé."
   ranking-loading: "<gray>Classement en cours de chargement..."
+  chat-muted: "<red>Doucement ! Tu pourras reparler dans {seconds} s."
+  chat-repeated: "<red>Tu as déjà envoyé ce message."
+  verify-timeout: "<red>Tu n'as pas vérifié ton adresse Ynov à temps. Reconnecte-toi quand tu as accès à tes mails."
+  sent-back-failed: "<red>Tu ne peux pas encore accéder au survival. Reconnecte-toi et passe par le lobby."
   verify-prompt: "<gold>Bienvenue ! Vérifie que tu es étudiant Ynov : tape <white>/verify prenom.nom@{domain}</white>, puis <white>/verify <code></white> avec le code reçu par mail."
   verify-required: "<red>Vérifie d'abord ton adresse Ynov dans le lobby avec <white>/verify</white>."
   verify-chat: "<red>Le chat s'ouvre une fois ton adresse Ynov vérifiée (<white>/verify</white>)."
