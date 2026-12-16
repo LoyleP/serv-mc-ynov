@@ -119,6 +119,13 @@ stats-page:
   every-seconds: 300
   include-player-names: false
 
+# Discord: posts boss kills and inter-campus events (start, results) in a channel. Never the chat. The webhook
+# URL is a secret: it goes in /etc/ynov/secrets.env as YNOV_DISCORD_WEBHOOK, never here. Survival only.
+discord:
+  username: "Serveur Minecraft Ynov"
+  boss-kills: true
+  events: true
+
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).

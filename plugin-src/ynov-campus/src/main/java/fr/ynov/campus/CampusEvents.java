@@ -145,6 +145,10 @@ final class CampusEvents implements Listener, CommandExecutor {
             if (d.activeAt(now) && announced.add(d.id()) && now - d.start() < 5 * 60_000L) {
                 plugin.sync(() -> Bukkit.broadcast(plugin.msg("event-started", "title", d.title(),
                         "goal", goal(d), "end", date(d.end()))));
+                if (plugin.getConfig().getBoolean("discord.events", true)) {
+                    plugin.discord("\uD83C\uDFC1 **\u00C9v\u00E9nement inter-campus : " + DiscordWebhook.escape(d.title())
+                            + "** \u2014 " + DiscordWebhook.escape(goal(d)) + ", jusqu'au " + date(d.end()) + ".");
+                }
             }
             if (d.end() <= now && !closed.contains(d.id())) close(d);
         }
@@ -167,6 +171,10 @@ final class CampusEvents implements Listener, CommandExecutor {
                 plugin.getLogger().info("[event] " + d.id() + " closed: " + summary);
                 String s = summary;
                 plugin.sync(() -> Bukkit.broadcast(plugin.msg("event-finished", "title", d.title(), "results", s)));
+                if (plugin.getConfig().getBoolean("discord.events", true)) {
+                    plugin.discord("\uD83C\uDFC6 **Fin de l'\u00E9v\u00E9nement " + DiscordWebhook.escape(d.title())
+                            + "** : " + DiscordWebhook.escape(s));
+                }
             }
             closed.add(d.id());
         } catch (SQLException e) {

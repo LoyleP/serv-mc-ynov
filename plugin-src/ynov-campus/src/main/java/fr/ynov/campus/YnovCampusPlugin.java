@@ -97,6 +97,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private ChatGuard chatGuard;
     private CampusChat campusChat;
     private CampusEvents events;
+    /** Null when no webhook is configured, and always on the lobby (nothing to relay there). */
+    private DiscordWebhook discord;
+    /** One Discord message per player and boss type every 10 minutes: summoned Wardens must not flood the channel. */
+    private final RateLimiter bossNews = new RateLimiter(1000, 86_400_000L, 600_000L, System::currentTimeMillis);
 
     private static final class Menu implements InventoryHolder {
         private Inventory inventory;
@@ -131,6 +135,11 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             campusChat = new CampusChat(this);
             getServer().getPluginManager().registerEvents(campusChat, this);
             getCommand("cc").setExecutor(campusChat);
+            if (!lobbyMode) {
+                discord = DiscordWebhook.fromEnv(System.getenv(DiscordWebhook.ENV),
+                        getConfig().getString("discord.username", "Serveur Minecraft Ynov"), getLogger()::warning);
+                if (discord != null) getLogger().info("Discord: boss kills and events will be posted");
+            }
             events = new CampusEvents(this, new EventStore(this::store));
             getServer().getPluginManager().registerEvents(events, this);
             getCommand("event").setExecutor(events);
@@ -157,6 +166,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (ledger != null && store != null) flushPoints();
         if (events != null && store != null) events.stop();
         if (store != null) store.close();
+        if (discord != null) discord.close();
     }
 
     private boolean load() {
@@ -269,6 +279,11 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     String season() {
         return season;
+    }
+
+    /** Posts to Discord if a webhook is configured. Text from players or config must go through DiscordWebhook.escape. */
+    void discord(String message) {
+        if (discord != null) discord.send(message);
     }
 
     boolean lobbyMode() {
@@ -508,6 +523,15 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (dead instanceof EnderDragon || dead instanceof Wither || dead instanceof Warden
                 || dead instanceof ElderGuardian) {
             award(killer, PointsLedger.Source.BOSS, true);
+            String boss = dead instanceof EnderDragon ? "l'Ender Dragon" : dead instanceof Wither ? "le Wither"
+                    : dead instanceof Warden ? "un Warden" : "un Gardien ancien";
+            if (discord != null && getConfig().getBoolean("discord.boss-kills", true)
+                    && bossNews.tryAcquire(killer.getUniqueId() + "/" + dead.getType()) == 0) {
+                String id = campusOf(killer.getUniqueId());
+                Campus c = id == null ? null : campus(id);
+                discord("\u2694\uFE0F **" + DiscordWebhook.escape(killer.getName()) + "**"
+                        + (c == null ? "" : " (" + DiscordWebhook.escape(c.name()) + ")") + " a vaincu " + boss + " !");
+            }
         } else if (dead instanceof Monster && !dead.fromMobSpawner()) {
             award(killer, PointsLedger.Source.MOB, false);
         }
