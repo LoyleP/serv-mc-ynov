@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /** Player -> campus storage over JDBC. SQLite for local tests, MariaDB/MySQL for the network. */
-final class CampusStore {
+final class CampusStore implements AutoCloseable {
 
     record Entry(String campus, boolean spawned) {}
 
@@ -30,11 +30,13 @@ final class CampusStore {
     private final String url;
     private final String user;
     private final String password;
+    private final ConnectionPool pool;
 
-    CampusStore(String url, String user, String password, ClassLoader loader) throws SQLException {
+    CampusStore(String url, String user, String password, int poolSize, ClassLoader loader) throws SQLException {
         this.url = url;
         this.user = user;
         this.password = password;
+        this.pool = new ConnectionPool(this::connect, poolSize, 5000);
         for (String driver : new String[] {"org.sqlite.JDBC", "com.mysql.cj.jdbc.Driver"}) {
             try {
                 Class.forName(driver, true, loader);
@@ -75,7 +77,17 @@ final class CampusStore {
         }
     }
 
+    /** Borrows a pooled connection; closing it gives it back. */
     private Connection open() throws SQLException {
+        return pool.get();
+    }
+
+    @Override
+    public void close() {
+        pool.close();
+    }
+
+    private Connection connect() throws SQLException {
         Connection c = user == null || user.isEmpty()
                 ? DriverManager.getConnection(url)
                 : DriverManager.getConnection(url, user, password);

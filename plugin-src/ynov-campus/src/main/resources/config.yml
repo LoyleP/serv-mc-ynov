@@ -12,6 +12,9 @@ database:
   url: "jdbc:sqlite:../shared/campus.db"
   user: ""
   password: ""
+  # Connections kept open and shared (never more than this many at once). 10 is plenty for 200 players; MariaDB
+  # allows 151 by default. Requests wait up to 5 s for a free one, then fail cleanly instead of piling up.
+  pool-size: 10
 
 # Survival only. Spawn zones sit on a ring around 0,0 unless set with /campus setspawn <id>.
 spawn-world: world

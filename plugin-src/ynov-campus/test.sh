@@ -1,11 +1,13 @@
 #!/bin/sh
-# Unit tests of the Bukkit-free classes (student verification, campus ranking). Needs any JDK 17+ on the PATH.
+# Unit tests of the Bukkit-free classes (verification, ranking, connection pool). Needs any JDK 17+ on the PATH.
 set -e
 cd "$(dirname "$0")"
 out="build/test-classes"
 rm -rf "$out" && mkdir -p "$out"
 javac --release 17 -d "$out" \
   src/main/java/fr/ynov/campus/VerificationCodes.java src/main/java/fr/ynov/campus/Mailer.java \
-  src/main/java/fr/ynov/campus/PointsLedger.java src/test/java/fr/ynov/campus/*.java
+  src/main/java/fr/ynov/campus/PointsLedger.java src/main/java/fr/ynov/campus/ConnectionPool.java \
+  src/test/java/fr/ynov/campus/*.java
 java -cp "$out" fr.ynov.campus.VerificationTest
 java -cp "$out" fr.ynov.campus.LeaderboardTest
+java -cp "$out" fr.ynov.campus.ConnectionPoolTest

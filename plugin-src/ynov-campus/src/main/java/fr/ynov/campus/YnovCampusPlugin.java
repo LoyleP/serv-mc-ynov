@@ -126,6 +126,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     public void onDisable() {
         if (board != null) board.remove();
         if (ledger != null && store != null) flushPoints();
+        if (store != null) store.close();
     }
 
     private boolean load() {
@@ -144,10 +145,13 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             if (password == null || password.isEmpty()) {
                 password = getConfig().getString("database.password", "");
             }
+            CampusStore old = store;
             store = new CampusStore(getConfig().getString("database.url"),
                     getConfig().getString("database.user", ""),
                     password,
+                    getConfig().getInt("database.pool-size", 10),
                     getClassLoader());
+            if (old != null) old.close();
         } catch (SQLException e) {
             getLogger().severe("Cannot open the campus database: " + e.getMessage());
             return false;
