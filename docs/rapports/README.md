@@ -8,6 +8,9 @@ Un rapport court par feature : ce qui a changé, pourquoi, et ce que tu dois fai
 | 2 | [Sécurité de la connexion et du VPS](02-securite-connexion.md) | `feature/connection-hardening` |
 | 3 | [Vérification étudiant Ynov](03-verification-etudiant.md) | `feature/student-verification` |
 | 4 | [Classement inter-campus](04-classement-campus.md) | `feature/campus-leaderboard` |
+| 5 | [Tenir la charge : pool de connexions](05-pool-connexions-bdd.md) | `feature/db-connection-pool` |
+| 6 | [Anti-abus : chat, places, accès survival](06-anti-abus.md) | `feature/anti-abuse` |
+| 7 | [Exploitation : contrôles et sauvegardes](07-exploitation-sauvegardes.md) | `feature/ops-hardening` |
 
 ## Lancer le serveur en local (sur ton Mac)
 
