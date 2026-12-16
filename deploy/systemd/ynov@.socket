@@ -1,0 +1,13 @@
+# Console input of each server: a named pipe owned by the minecraft user only.
+# deploy/console.sh and deploy/backup.sh write commands into it.
+[Unit]
+Description=Console of Ynov Minecraft server %i
+PartOf=ynov@%i.service
+
+[Socket]
+ListenFIFO=@ROOT@/.run/%i.in
+SocketUser=@USER@
+SocketGroup=@USER@
+SocketMode=0600
+DirectoryMode=0700
+RemoveOnStop=yes

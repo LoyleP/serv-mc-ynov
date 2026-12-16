@@ -1,0 +1,7 @@
+# The whole network: systemctl start|stop|restart ynov.target
+[Unit]
+Description=Ynov Minecraft network (velocity, lobby, survival)
+Wants=ynov@velocity.service ynov@lobby.service ynov@survival.service
+
+[Install]
+WantedBy=multi-user.target

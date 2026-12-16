@@ -1,2 +1,4 @@
 # Shell scripts must keep LF endings to run on the Linux VPS, even when edited on Windows.
 *.sh text eol=lf
+deploy/systemd/* text eol=lf
+deploy/env/* text eol=lf

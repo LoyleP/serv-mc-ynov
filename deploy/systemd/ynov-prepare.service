@@ -1,0 +1,40 @@
+# Runs once before the servers: rebuilds whitelists (sync.py), then the security checks (preflight.py).
+# If a check fails, no server starts: read why with  journalctl -u ynov-prepare
+[Unit]
+Description=Ynov: sync whitelists and security preflight
+After=network-online.target mariadb.service
+Wants=network-online.target
+PartOf=ynov.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=@USER@
+Group=@USER@
+WorkingDirectory=@ROOT@
+EnvironmentFile=/etc/ynov/secrets.env
+ExecStart=/usr/bin/python3 -I @ROOT@/scripts/sync.py
+ExecStart=/usr/bin/python3 -I @ROOT@/scripts/preflight.py
+# Sandbox: the process can write only to the project folder, cannot gain privileges, load kernel modules or
+# change system settings. A compromised plugin stays inside @ROOT@.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=@ROOT@
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077

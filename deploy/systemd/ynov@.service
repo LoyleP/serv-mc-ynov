@@ -1,0 +1,56 @@
+# One Minecraft server (instance = velocity, lobby or survival). Settings in /etc/ynov/%i.env, secrets in
+# /etc/ynov/secrets.env. Logs:  journalctl -u ynov@survival -f
+[Unit]
+Description=Ynov Minecraft server %i
+After=network-online.target mariadb.service ynov-prepare.service ynov@%i.socket
+Wants=network-online.target mariadb.service
+Requires=ynov-prepare.service ynov@%i.socket
+PartOf=ynov.target
+# A server that crashes 3 times in 10 minutes stays down instead of looping: look at the logs.
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@ROOT@/%i
+EnvironmentFile=/etc/ynov/secrets.env
+EnvironmentFile=/etc/ynov/%i.env
+ExecStart=/usr/bin/java $JAVA_OPTS -jar ${JAR} $JAR_ARGS
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+Restart=on-failure
+RestartSec=15
+# Paper and Velocity save and shut down cleanly on SIGTERM; give big worlds time to save.
+KillSignal=SIGTERM
+TimeoutStopSec=180
+SuccessExitStatus=0 143
+LimitNOFILE=65536
+# Sandbox: the process can write only to the project folder, cannot gain privileges, load kernel modules or
+# change system settings. A compromised plugin stays inside @ROOT@.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=@ROOT@
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=ynov.target
