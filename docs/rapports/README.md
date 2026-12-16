@@ -11,6 +11,7 @@ Un rapport court par feature : ce qui a changé, pourquoi, et ce que tu dois fai
 | 5 | [Tenir la charge : pool de connexions](05-pool-connexions-bdd.md) | `feature/db-connection-pool` |
 | 6 | [Anti-abus : chat, places, accès survival](06-anti-abus.md) | `feature/anti-abuse` |
 | 7 | [Exploitation : contrôles et sauvegardes](07-exploitation-sauvegardes.md) | `feature/ops-hardening` |
+| 8 | [Lancement sur le VPS OVHcloud](08-lancement-vps.md) | `feature/linux-deploy` |
 
 ## Lancer le serveur en local (sur ton Mac)
 
@@ -27,5 +28,5 @@ Un rapport court par feature : ce qui a changé, pourquoi, et ce que tu dois fai
 
 ## Mettre en ligne sur le VPS OVHcloud
 
-Suis la liste « Mise en ligne » de [docs/SECURITE.md](../SECURITE.md), puis la partie « Pour l'activer » du
-[rapport 3](03-verification-etudiant.md).
+Suis le pas-à-pas du [rapport 8](08-lancement-vps.md), puis la partie « Pour l'activer » du
+[rapport 3](03-verification-etudiant.md) si tu veux la vérification étudiant.

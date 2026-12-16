@@ -51,19 +51,21 @@ Lancer la vérification à la main : `python3 -I scripts/preflight.py` (Python 3
 
 ## Mise en ligne sur le VPS OVHcloud
 
+Pas à pas détaillé : `docs/rapports/08-lancement-vps.md`. En résumé :
+
 1. Installer une clé SSH (`ssh-copy-id`), puis lancer `sudo bash deploy/harden-vps.sh` : mises à jour automatiques,
-   utilisateur `minecraft`, pare-feu (SSH + 25565 seulement), fail2ban, SSH par clé uniquement.
+   utilisateur `minecraft`, pare-feu (SSH + 25565 seulement), fail2ban, SSH par clé uniquement. Puis
+   `sudo bash deploy/install-services.sh` : Java, MariaDB, secrets, services systemd isolés, sauvegardes. Les
+   étapes 2 à 6 ci-dessous sont alors faites automatiquement.
 2. Copier le projet dans `/opt/ynov/serv-mc-ynov`, propriétaire `minecraft`. Ne jamais lancer les serveurs en root.
 3. MariaDB : `bind-address = 127.0.0.1`, un utilisateur dédié avec des droits sur la base `ynov` seulement.
 4. Générer le secret Velocity : `openssl rand -base64 48 | tr -d '\n' > velocity/forwarding.secret`, puis le
    recopier dans `proxies.velocity.secret` des deux `paper-global.yml`.
 5. `sudo -u minecraft python3 -I scripts/preflight.py` doit afficher `ok`.
-6. Sauvegardes : `crontab -e` (utilisateur `minecraft`), ligne
-   `30 5 * * * /opt/ynov/serv-mc-ynov/deploy/backup.sh`. Copier aussi les archives hors du VPS.
+6. Sauvegardes : timer systemd `ynov-backup.timer` (5 h 30). Copier aussi les archives hors du VPS.
 7. Activer l'anti-DDoS OVH (inclus) et, si possible, le profil de filtrage « Minecraft » du pare-feu réseau OVH.
 
-`scripts/servers.sh` est écrit pour macOS (JDK dans `tools/jdk/Contents/Home`, MariaDB Homebrew) : il faudra
-l'adapter à Linux, idéalement avec un service systemd par serveur.
+`scripts/servers.sh` reste l'outil du Mac. Sur le VPS, ce sont les services systemd (`ynov.target`).
 
 ## Vérification étudiant
 

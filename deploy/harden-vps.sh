@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# First-boot hardening of the OVHcloud VPS (Debian 12 / Ubuntu 22.04+). Run once as root:  sudo bash harden-vps.sh
+# First-boot hardening of the OVHcloud VPS (Debian 12+ / Ubuntu 24.04+). Run once as root:  sudo bash harden-vps.sh
 # Safe to run again. What it does:
 #   - system updates, automatic security updates
 #   - a "minecraft" system user that runs the servers (never root)
@@ -65,17 +65,13 @@ else
   echo "         Add your key (ssh-copy-id), then run this script again."
 fi
 
-echo "== production flag"
-mkdir -p /opt/ynov/serv-mc-ynov/.run
-touch /opt/ynov/serv-mc-ynov/.run/production
-chown -R "$MC_USER":"$MC_USER" /opt/ynov
+chown "$MC_USER":"$MC_USER" /opt/ynov
+chmod 0750 /opt/ynov
 
 cat <<EOF
 
-Done. Next steps (see docs/SECURITE.md):
-  1. Put the project in /opt/ynov/serv-mc-ynov, owned by $MC_USER.
-  2. MariaDB: bind-address = 127.0.0.1, one user with rights on the ynov database only.
-  3. Export YNOV_CAMPUS_DB_PASSWORD in the service environment, not in config.yml.
-  4. Generate the Velocity secret: openssl rand -base64 48 | tr -d '\n' > velocity/forwarding.secret
-  5. Run: sudo -u $MC_USER python3 -I scripts/preflight.py   (must say "ok")
+Done. Next steps (see docs/rapports/08-lancement-vps.md):
+  1. git clone https://github.com/LoyleP/serv-mc-ynov /opt/ynov/serv-mc-ynov
+  2. Copy the servers from the Mac (velocity, lobby, survival, shared): rsync, see the report.
+  3. sudo bash /opt/ynov/serv-mc-ynov/deploy/install-services.sh
 EOF

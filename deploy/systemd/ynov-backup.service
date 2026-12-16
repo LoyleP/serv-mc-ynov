@@ -1,0 +1,36 @@
+# Daily backup (deploy/backup.sh), started by ynov-backup.timer. Run now: systemctl start ynov-backup
+[Unit]
+Description=Ynov Minecraft backup
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+Environment=BACKUP_DIR=@BACKUPS@
+ExecStart=@ROOT@/deploy/backup.sh
+Nice=10
+IOSchedulingClass=idle
+# Sandbox: the process can write only to the project folder, cannot gain privileges, load kernel modules or
+# change system settings. A compromised plugin stays inside @ROOT@.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=@ROOT@
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+ReadWritePaths=@BACKUPS@

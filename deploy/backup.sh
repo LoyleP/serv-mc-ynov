@@ -13,6 +13,7 @@ DB_NAME="${DB_NAME:-ynov}"
 RUN="$ROOT/.run"
 stamp="$(date +%Y-%m-%d_%H%M)"
 work="$(mktemp -d)"
+# Whatever happens (even a failed backup), the servers get saving turned back on.
 trap 'rm -rf "$work"; console survival save-on; console lobby save-on' EXIT
 mkdir -p "$DEST"
 
@@ -31,7 +32,9 @@ if command -v mariadb-dump >/dev/null && [[ -f "$HOME/.my.cnf" ]]; then
   # Credentials come from ~/.my.cnf (chmod 600), never from the command line where "ps" would show them.
   mariadb-dump --single-transaction --quick "$DB_NAME" > "$work/$DB_NAME.sql"
 elif [[ -f "$ROOT/shared/campus.db" ]]; then
-  sqlite3 "$ROOT/shared/campus.db" ".backup '$work/campus.db'"
+  # Consistent copy even while the servers write to it (SQLite online backup API).
+  python3 -I -c 'import sqlite3, sys; s = sqlite3.connect(sys.argv[1]); d = sqlite3.connect(sys.argv[2]); s.backup(d); d.close()' \
+    "$ROOT/shared/campus.db" "$work/campus.db"
 fi
 
 echo "== files"
@@ -41,8 +44,6 @@ for p in survival/world survival/world_nether survival/world_the_end lobby/world
   [[ -e "$ROOT/$p" ]] && items+=("$p")
 done
 tar -czf "$DEST/ynov_$stamp.tar.gz" -C "$ROOT" "${items[@]}" -C "$work" .
-
-for s in lobby survival; do console "$s" "save-on"; done
 
 echo "== rotation (keep $KEEP)"
 ls -1t "$DEST"/ynov_*.tar.gz | tail -n +"$((KEEP + 1))" | xargs -r rm --
