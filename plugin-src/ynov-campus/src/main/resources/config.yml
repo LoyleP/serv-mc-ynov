@@ -86,6 +86,14 @@ travel:
   combat-seconds: 15        # refused this long after hitting or being hit by a player
   no-pvp-on-islands: true   # nobody can kill players arriving on a campus island
 
+# Chat. <campus> = coloured campus tag, <name> = player name, <message> = what they typed (plain text: players
+# cannot use colours or links). The campus channel (/cc) is per server.
+campus-chat:
+  general-format: "<dark_gray>[</dark_gray><campus><dark_gray>]</dark_gray> <name><gray>:</gray> <message>"
+  no-campus-format: "<name><gray>:</gray> <message>"
+  campus-format: "<gold>[Campus <campus>]</gold> <name><gray>:</gray> <message>"
+  moderators-see: true      # ynov.mod reads campus channels too (moderation needs it; tell the players)
+
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).
@@ -107,21 +115,22 @@ leaderboard:
   board-lines: 14         # lines on the lobby board (/campus board)
 
 # Draft list: confirm against the official Ynov campus list before launch.
+# color: chat and board colour (a name like red, dark_aqua, or "#rrggbb"). tag: optional short chat name.
 campuses:
-  - { id: paris-ouest,   name: "Paris Ouest (Nanterre)", icon: BLUE_BANNER }
-  - { id: paris-est,     name: "Paris Est (Chessy)",     icon: LIGHT_BLUE_BANNER }
-  - { id: lyon,          name: "Lyon",                   icon: RED_BANNER }
-  - { id: lille,         name: "Lille",                  icon: ORANGE_BANNER }
-  - { id: nantes,        name: "Nantes",                 icon: PURPLE_BANNER }
-  - { id: rennes,        name: "Rennes",                 icon: BLACK_BANNER }
-  - { id: bordeaux,      name: "Bordeaux",               icon: MAGENTA_BANNER }
-  - { id: toulouse,      name: "Toulouse",               icon: PINK_BANNER }
-  - { id: montpellier,   name: "Montpellier",            icon: YELLOW_BANNER }
-  - { id: aix,           name: "Aix-en-Provence",        icon: LIME_BANNER }
-  - { id: nice-sophia,   name: "Nice-Sophia",            icon: CYAN_BANNER }
-  - { id: rouen,         name: "Rouen",                  icon: BROWN_BANNER }
-  - { id: strasbourg,    name: "Strasbourg",             icon: GREEN_BANNER }
-  - { id: connect,       name: "Connect (en ligne)",     icon: WHITE_BANNER }
+  - { id: paris-ouest,   name: "Paris Ouest (Nanterre)", icon: BLUE_BANNER, color: blue }
+  - { id: paris-est,     name: "Paris Est (Chessy)",     icon: LIGHT_BLUE_BANNER, color: aqua }
+  - { id: lyon,          name: "Lyon",                   icon: RED_BANNER, color: red }
+  - { id: lille,         name: "Lille",                  icon: ORANGE_BANNER, color: gold }
+  - { id: nantes,        name: "Nantes",                 icon: PURPLE_BANNER, color: dark_purple }
+  - { id: rennes,        name: "Rennes",                 icon: BLACK_BANNER, color: dark_gray }
+  - { id: bordeaux,      name: "Bordeaux",               icon: MAGENTA_BANNER, color: light_purple }
+  - { id: toulouse,      name: "Toulouse",               icon: PINK_BANNER, color: "#f38baa" }
+  - { id: montpellier,   name: "Montpellier",            icon: YELLOW_BANNER, color: yellow }
+  - { id: aix,           name: "Aix-en-Provence",        icon: LIME_BANNER, color: green }
+  - { id: nice-sophia,   name: "Nice-Sophia",            icon: CYAN_BANNER, color: dark_aqua }
+  - { id: rouen,         name: "Rouen",                  icon: BROWN_BANNER, color: "#a0703c" }
+  - { id: strasbourg,    name: "Strasbourg",             icon: GREEN_BANNER, color: dark_green }
+  - { id: connect,       name: "Connect (en ligne)",     icon: WHITE_BANNER, color: white }
 
 messages:
   menu-title: "<dark_blue>Choisis ton campus"
@@ -181,6 +190,9 @@ messages:
   travel-cancelled-move: "<red>Téléportation annulée : tu as bougé."
   travel-cancelled-damage: "<red>Téléportation annulée : tu as pris des dégâts."
   travel-arrived: "<green>Bienvenue sur l'île de {campus} !"
+  cc-no-campus: "<red>Choisis d'abord ton campus pour utiliser le chat de campus."
+  cc-on: "<gold>Chat de campus activé : tes messages ne vont qu'à ton campus. <white>/cc</white> pour revenir au chat général."
+  cc-off: "<gray>Retour au chat général."
   chat-muted: "<red>Doucement ! Tu pourras reparler dans {seconds} s."
   chat-repeated: "<red>Tu as déjà envoyé ce message."
   verify-timeout: "<red>Tu n'as pas vérifié ton adresse Ynov à temps. Reconnecte-toi quand tu as accès à tes mails."

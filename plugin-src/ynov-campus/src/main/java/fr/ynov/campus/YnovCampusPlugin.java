@@ -95,6 +95,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     /** Lobby: the floating ranking (a text display, not saved with the world). */
     private TextDisplay board;
     private ChatGuard chatGuard;
+    private CampusChat campusChat;
 
     private static final class Menu implements InventoryHolder {
         private Inventory inventory;
@@ -126,6 +127,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             getServer().getPluginManager().registerEvents(travel, this);
             getCommand("hub").setExecutor(travel);
             getCommand("visit").setExecutor(travel);
+            campusChat = new CampusChat(this);
+            getServer().getPluginManager().registerEvents(campusChat, this);
+            getCommand("cc").setExecutor(campusChat);
         } catch (SQLException e) {
             // Without it, bans would not be enforced: refuse to run rather than run unprotected.
             getLogger().severe("Cannot create the moderation tables: " + e.getMessage());
@@ -154,8 +158,16 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         campuses.clear();
         for (Map<?, ?> m : getConfig().getMapList("campuses")) {
             Material icon = Material.matchMaterial(String.valueOf(m.get("icon")));
-            campuses.add(new Campus(String.valueOf(m.get("id")), String.valueOf(m.get("name")),
-                    icon == null ? Material.WHITE_BANNER : icon));
+            String name = String.valueOf(m.get("name"));
+            // Short chat tag: the configured one, or the name without its "(...)" part.
+            String tag = m.get("tag") != null ? String.valueOf(m.get("tag")) : name.replaceAll("\\s*\\(.*\\)", "");
+            String colorName = String.valueOf(m.get("color"));
+            net.kyori.adventure.text.format.TextColor color = colorName.startsWith("#")
+                    ? net.kyori.adventure.text.format.TextColor.fromHexString(colorName)
+                    : net.kyori.adventure.text.format.NamedTextColor.NAMES.value(colorName);
+            campuses.add(new Campus(String.valueOf(m.get("id")), name,
+                    icon == null ? Material.WHITE_BANNER : icon, tag,
+                    color == null ? net.kyori.adventure.text.format.NamedTextColor.WHITE : color));
         }
         spawnsFile = new File(getDataFolder(), "spawns.yml");
         spawns = YamlConfiguration.loadConfiguration(spawnsFile);
@@ -604,10 +616,13 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             player.sendMessage(msg("verify-chat"));
             return;
         }
-        if (player.hasPermission(ADMIN)) return;
+        if (player.hasPermission(ADMIN)) {
+            campusChat.apply(event);
+            return;
+        }
         String text = PlainTextComponentSerializer.plainText().serialize(event.message());
         switch (chatGuard.check(player.getUniqueId(), text)) {
-            case OK -> { }
+            case OK -> campusChat.apply(event);
             case TOO_FAST -> {
                 event.setCancelled(true);
                 getLogger().info(player.getName() + " muted for chat flooding");
