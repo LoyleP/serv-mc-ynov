@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -29,9 +30,12 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -44,6 +48,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     private static final MiniMessage MM = MiniMessage.miniMessage();
     private static final String ADMIN = "ynov.campus.admin";
+    /** Minimum delay between two database actions (menu click, /play) of the same player. */
+    private static final long ACTION_COOLDOWN_MS = 1500;
+    /** Environment variable that overrides database.password, so the password can stay out of config.yml. */
+    private static final String DB_PASSWORD_ENV = "YNOV_CAMPUS_DB_PASSWORD";
 
     private final List<Campus> campuses = new ArrayList<>();
     private CampusStore store;
@@ -51,6 +59,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private NamespacedKey campusKey;
     private File spawnsFile;
     private YamlConfiguration spawns;
+    private final Map<UUID, Long> lastAction = new ConcurrentHashMap<>();
 
     private static final class Menu implements InventoryHolder {
         private Inventory inventory;
@@ -86,9 +95,13 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         spawnsFile = new File(getDataFolder(), "spawns.yml");
         spawns = YamlConfiguration.loadConfiguration(spawnsFile);
         try {
+            String password = System.getenv(DB_PASSWORD_ENV);
+            if (password == null || password.isEmpty()) {
+                password = getConfig().getString("database.password", "");
+            }
             store = new CampusStore(getConfig().getString("database.url"),
                     getConfig().getString("database.user", ""),
-                    getConfig().getString("database.password", ""),
+                    password,
                     getClassLoader());
         } catch (SQLException e) {
             getLogger().severe("Cannot open the campus database: " + e.getMessage());
@@ -113,6 +126,22 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             if (c.id().equalsIgnoreCase(id)) return c;
         }
         return null;
+    }
+
+    /** True when the player acted less than ACTION_COOLDOWN_MS ago (anti-spam: each action hits the database). */
+    private boolean throttled(Player player) {
+        long now = System.currentTimeMillis();
+        Long last = lastAction.put(player.getUniqueId(), now);
+        if (last != null && now - last < ACTION_COOLDOWN_MS) {
+            lastAction.put(player.getUniqueId(), last);
+            return true;
+        }
+        return false;
+    }
+
+    /** Admin actions go to the console log, so changes to campuses and spawns can be traced. */
+    private void audit(CommandSender sender, String action) {
+        getLogger().info("[audit] " + sender.getName() + " " + action);
     }
 
     private void async(Runnable task) {
@@ -228,6 +257,11 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        lastAction.remove(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler
     public void onInteract(PlayerInteractEvent event) {
         if (!lobbyMode || event.getHand() != EquipmentSlot.HAND) return;
         if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
@@ -253,13 +287,26 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     }
 
     @EventHandler
+    public void onDrag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof Menu
+                || (lobbyMode && !event.getWhoClicked().hasPermission(ADMIN))) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
     public void onDrop(PlayerDropItemEvent event) {
+        if (lobbyMode && !event.getPlayer().hasPermission(ADMIN)) event.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onSwapHands(PlayerSwapHandItemsEvent event) {
         if (lobbyMode && !event.getPlayer().hasPermission(ADMIN)) event.setCancelled(true);
     }
 
     private void choose(Player player, String id) {
         Campus chosen = campus(id);
-        if (chosen == null) return;
+        if (chosen == null || throttled(player)) return;
         UUID uuid = player.getUniqueId();
         async(() -> {
             try {
@@ -420,6 +467,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 player.sendMessage(Component.text("Use /play in the lobby."));
                 return true;
             }
+            if (throttled(player)) return true;
             async(() -> {
                 CampusStore.Entry entry = null;
                 try {
@@ -447,6 +495,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         }
         switch (args[0].toLowerCase()) {
             case "reload" -> {
+                audit(sender, "reloaded the configuration");
                 sender.sendMessage(load() ? "Reloaded." : "Reload failed, see console.");
             }
             case "setspawn" -> {
@@ -462,6 +511,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 spawns.set(path + ".yaw", l.getYaw());
                 try {
                     spawns.save(spawnsFile);
+                    audit(sender, "set the spawn of " + args[1] + " at " + l.getBlockX() + " " + l.getBlockY() + " "
+                            + l.getBlockZ());
                     sender.sendMessage("Spawn of " + args[1] + " saved.");
                 } catch (IOException e) {
                     sender.sendMessage("Could not save spawns.yml: " + e.getMessage());
@@ -473,6 +524,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                     sender.sendMessage("Usage: /campus paste <campus-id>");
                     return true;
                 }
+                audit(sender, "pasted the zone of " + c.id());
                 pasteZone(sender, c);
             }
             case "set" -> {
@@ -485,6 +537,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 async(() -> {
                     try {
                         store.setCampus(target.getUniqueId(), target.getName(), c.id(), true);
+                        audit(sender, "moved " + target.getName() + " (" + target.getUniqueId() + ") to " + c.id());
                         sync(() -> sender.sendMessage(target.getName() + " is now in " + c.name()
                                 + ". They respawn in the zone on next survival join."));
                     } catch (SQLException e) {

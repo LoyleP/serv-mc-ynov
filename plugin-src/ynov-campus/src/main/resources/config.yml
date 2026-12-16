@@ -5,7 +5,9 @@ lobby-server: lobby         # server names as written in velocity.toml
 survival-server: survival
 
 # Shared storage. SQLite file for local tests (both servers read the same file).
-# For the real network, switch to MariaDB, e.g. jdbc:mysql://host:3306/ynov
+# For the real network, switch to MariaDB, e.g. jdbc:mysql://127.0.0.1:3306/ynov
+# Keep the password out of this file: set the environment variable YNOV_CAMPUS_DB_PASSWORD before starting the
+# server (it wins over "password" below). Give the database user rights on the ynov database only.
 database:
   url: "jdbc:sqlite:../shared/campus.db"
   user: ""
