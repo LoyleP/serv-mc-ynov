@@ -57,6 +57,26 @@ verification:
 
     Tu n'as rien demandé ? Ignore ce message : sans le code, personne ne peut utiliser ton adresse.
 
+# Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
+# player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
+# Change "season" to start a new ranking from zero (old seasons stay in the database).
+leaderboard:
+  enabled: true
+  season: "2026-2027"
+  rank-by: total          # total | average (points per member: fairer between big and small campuses)
+  timezone: Europe/Paris  # when the daily caps reset (midnight)
+  points:
+    advancement: 20       # each advancement, once per player (recipes excluded)
+    boss: 250             # Ender Dragon, Wither, Warden, Elder Guardian
+    mob: 1                # hostile mob, not from a spawner
+    playtime: 1           # per minute of real play (AFK players get nothing)
+  daily-cap:              # max points per player per day; 0 = no cap
+    advancement: 0
+    boss: 0
+    mob: 100
+    playtime: 120
+  board-lines: 14         # lines on the lobby board (/campus board)
+
 # Draft list: confirm against the official Ynov campus list before launch.
 campuses:
   - { id: paris-ouest,   name: "Paris Ouest (Nanterre)", icon: BLUE_BANNER }
@@ -83,6 +103,17 @@ messages:
   no-campus: "<red>Choisis d'abord ton campus dans le lobby."
   welcome: "<green>Bienvenue dans la zone <white>{campus}<green> !"
   error: "<red>Erreur interne, réessaie dans un instant."
+  points-earned: "<gold>+{points} pts pour {campus}"
+  ranking-title: "<gold><bold>Classement des campus</bold> <gray>({season}, {mode})"
+  ranking-line-top: "<yellow>{rank}. <white>{campus} <gold>{score} pts <dark_gray>· {members} membres"
+  ranking-line: "<gray>{rank}. <white>{campus} <gray>{score} pts <dark_gray>· {members} membres"
+  ranking-mine: "<gray>Ta contribution cette saison : <white>{points} pts<gray>. Détail d'un campus : <white>/classement <id>"
+  ranking-campus-title: "<gold><bold>{campus}</bold> <gray>· meilleurs joueurs ({season})"
+  ranking-player: "<gray>{rank}. <white>{player} <gold>{points} pts"
+  ranking-empty: "<gray>Encore personne : à toi de jouer !"
+  ranking-unknown: "<red>Campus inconnu. Exemple : <white>/classement lyon"
+  ranking-disabled: "<gray>Le classement n'est pas activé."
+  ranking-loading: "<gray>Classement en cours de chargement..."
   verify-prompt: "<gold>Bienvenue ! Vérifie que tu es étudiant Ynov : tape <white>/verify prenom.nom@{domain}</white>, puis <white>/verify <code></white> avec le code reçu par mail."
   verify-required: "<red>Vérifie d'abord ton adresse Ynov dans le lobby avec <white>/verify</white>."
   verify-chat: "<red>Le chat s'ouvre une fois ton adresse Ynov vérifiée (<white>/verify</white>)."

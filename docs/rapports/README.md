@@ -7,6 +7,7 @@ Un rapport court par feature : ce qui a changé, pourquoi, et ce que tu dois fai
 | 1 | [Sécurité du plugin](01-securite-plugin.md) | `feature/plugin-security` |
 | 2 | [Sécurité de la connexion et du VPS](02-securite-connexion.md) | `feature/connection-hardening` |
 | 3 | [Vérification étudiant Ynov](03-verification-etudiant.md) | `feature/student-verification` |
+| 4 | [Classement inter-campus](04-classement-campus.md) | `feature/campus-leaderboard` |
 
 ## Lancer le serveur en local (sur ton Mac)
 
@@ -14,7 +15,7 @@ Un rapport court par feature : ce qui a changé, pourquoi, et ce que tu dois fai
 2. Python 3.11 ou plus doit être installé : `python3 --version`. Sinon : `brew install python`.
 3. Recompile le plugin : `plugin-src/ynov-campus/build.sh`, puis copie `build/YnovCampus.jar` dans
    `lobby/plugins/` et `survival/plugins/`.
-4. Lance les tests de la vérification : `plugin-src/ynov-campus/test.sh` (doit finir par `ALL PASSED`).
+4. Lance les tests de la vérification : `plugin-src/ynov-campus/test.sh` (chaque série de tests doit finir par `ALL PASSED`).
 5. Démarre : `scripts/servers.sh start`.
    - S'il affiche `security preflight failed`, lis les lignes `ERROR` juste au-dessus : chacune dit quel
      réglage corriger et dans quel fichier. Les cas les plus probables sont listés dans le rapport 2.

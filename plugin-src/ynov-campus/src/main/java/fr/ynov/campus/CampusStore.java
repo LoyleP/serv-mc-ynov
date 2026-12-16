@@ -9,12 +9,21 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Player -> campus storage over JDBC. SQLite for local tests, MariaDB/MySQL for the network. */
 final class CampusStore {
 
     record Entry(String campus, boolean spawned) {}
+
+    record PlayerScore(String name, long points) {}
+
+    /** Owner of the points given by admins for events: not a real player, hidden from the player tops. */
+    static final UUID EVENT = new UUID(0L, 0L);
 
     private static final String SQLITE = "jdbc:sqlite:";
 
@@ -54,6 +63,15 @@ final class CampusStore {
                     + "name VARCHAR(16) NOT NULL, "
                     + "email_hash VARCHAR(80) NOT NULL UNIQUE, "
                     + "verified_at BIGINT NOT NULL)");
+            // Ranking points, per season, player and campus (a player moved to another campus keeps what they
+            // brought to the old one).
+            s.execute("CREATE TABLE IF NOT EXISTS campus_points ("
+                    + "season VARCHAR(32) NOT NULL, "
+                    + "uuid VARCHAR(36) NOT NULL, "
+                    + "campus VARCHAR(48) NOT NULL, "
+                    + "name VARCHAR(16) NOT NULL, "
+                    + "points BIGINT NOT NULL DEFAULT 0, "
+                    + "PRIMARY KEY (season, uuid, campus))");
         }
     }
 
@@ -145,6 +163,85 @@ final class CampusStore {
              PreparedStatement ps = c.prepareStatement("DELETE FROM campus_verified WHERE uuid = ?")) {
             ps.setString(1, uuid.toString());
             return ps.executeUpdate() > 0;
+        }
+    }
+
+    /** Adds a batch of points in one transaction: all of it is saved, or nothing (the caller then retries). */
+    void addPoints(String season, Map<PointsLedger.Key, Long> batch) throws SQLException {
+        if (batch.isEmpty()) return;
+        try (Connection c = open()) {
+            c.setAutoCommit(false);
+            try (PreparedStatement update = c.prepareStatement("UPDATE campus_points SET points = points + ?, name = ? "
+                    + "WHERE season = ? AND uuid = ? AND campus = ?");
+                 PreparedStatement insert = c.prepareStatement(
+                         "INSERT INTO campus_points (season, uuid, campus, name, points) VALUES (?, ?, ?, ?, ?)")) {
+                for (Map.Entry<PointsLedger.Key, Long> e : batch.entrySet()) {
+                    PointsLedger.Key k = e.getKey();
+                    update.setLong(1, e.getValue());
+                    update.setString(2, k.name());
+                    update.setString(3, season);
+                    update.setString(4, k.player().toString());
+                    update.setString(5, k.campus());
+                    if (update.executeUpdate() > 0) continue;
+                    insert.setString(1, season);
+                    insert.setString(2, k.player().toString());
+                    insert.setString(3, k.campus());
+                    insert.setString(4, k.name());
+                    insert.setLong(5, e.getValue());
+                    insert.executeUpdate();
+                }
+                c.commit();
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
+    Map<String, Long> campusTotals(String season) throws SQLException {
+        Map<String, Long> out = new HashMap<>();
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
+                "SELECT campus, SUM(points) FROM campus_points WHERE season = ? GROUP BY campus")) {
+            ps.setString(1, season);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) out.put(rs.getString(1), rs.getLong(2));
+            }
+        }
+        return out;
+    }
+
+    Map<String, Integer> campusMembers() throws SQLException {
+        Map<String, Integer> out = new HashMap<>();
+        try (Connection c = open(); Statement s = c.createStatement();
+             ResultSet rs = s.executeQuery("SELECT campus, COUNT(*) FROM campus_players GROUP BY campus")) {
+            while (rs.next()) out.put(rs.getString(1), rs.getInt(2));
+        }
+        return out;
+    }
+
+    List<PlayerScore> topPlayers(String season, String campus, int limit) throws SQLException {
+        List<PlayerScore> out = new ArrayList<>();
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT name, points FROM campus_points "
+                + "WHERE season = ? AND campus = ? AND uuid <> ? ORDER BY points DESC LIMIT ?")) {
+            ps.setString(1, season);
+            ps.setString(2, campus);
+            ps.setString(3, EVENT.toString());
+            ps.setInt(4, limit);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) out.add(new PlayerScore(rs.getString(1), rs.getLong(2)));
+            }
+        }
+        return out;
+    }
+
+    long playerPoints(String season, UUID uuid) throws SQLException {
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
+                "SELECT COALESCE(SUM(points), 0) FROM campus_points WHERE season = ? AND uuid = ?")) {
+            ps.setString(1, season);
+            ps.setString(2, uuid.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : 0;
+            }
         }
     }
 

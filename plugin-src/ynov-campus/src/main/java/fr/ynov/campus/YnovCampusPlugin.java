@@ -5,7 +5,10 @@ import java.io.DataOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.sql.SQLException;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,7 +30,17 @@ import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.ElderGuardian;
+import org.bukkit.entity.EnderDragon;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TextDisplay;
+import org.bukkit.entity.Warden;
+import org.bukkit.entity.Wither;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
@@ -70,6 +83,16 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private Mailer mailer;
     /** Players online on this server whose student e-mail is verified (filled on join from the database). */
     private final Set<UUID> verified = ConcurrentHashMap.newKeySet();
+    private boolean leaderboardOn;
+    private String season;
+    private boolean rankByAverage;
+    private PointsLedger ledger;
+    /** Survival: campus of each online player, so points need no database query. */
+    private final Map<UUID, String> campusOf = new ConcurrentHashMap<>();
+    /** Survival: position at the last playtime check, to skip AFK players. */
+    private final Map<UUID, Location> lastPos = new HashMap<>();
+    /** Lobby: the floating ranking (a text display, not saved with the world). */
+    private TextDisplay board;
 
     private static final class Menu implements InventoryHolder {
         private Inventory inventory;
@@ -91,6 +114,18 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new Protection(this), this);
         getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
+        if (lobbyMode) {
+            Bukkit.getScheduler().runTaskTimer(this, this::refreshBoard, 100L, 1200L);
+        } else {
+            Bukkit.getScheduler().runTaskTimer(this, this::playtimeTick, 1200L, 1200L);
+            Bukkit.getScheduler().runTaskTimerAsynchronously(this, this::flushPoints, 600L, 600L);
+        }
+    }
+
+    @Override
+    public void onDisable() {
+        if (board != null) board.remove();
+        if (ledger != null && store != null) flushPoints();
     }
 
     private boolean load() {
@@ -118,6 +153,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             return false;
         }
         loadVerification();
+        loadLeaderboard();
         getLogger().info("Mode " + (lobbyMode ? "lobby" : "survival") + ", " + campuses.size() + " campuses"
                 + ", student verification " + (verifyEnabled ? "ON" : "off") + ".");
         return true;
@@ -151,6 +187,28 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (verifyEnabled && getConfig().getStringList(v + "allowed-domains").isEmpty()) {
             getLogger().severe("verification is enabled but verification.allowed-domains is empty.");
         }
+    }
+
+    private void loadLeaderboard() {
+        if (ledger != null && store != null) flushPoints(); // keep what was earned before a reload
+        String l = "leaderboard.";
+        leaderboardOn = getConfig().getBoolean(l + "enabled", true);
+        season = getConfig().getString(l + "season", "saison-1");
+        rankByAverage = getConfig().getString(l + "rank-by", "total").equalsIgnoreCase("average");
+        Map<PointsLedger.Source, Integer> points = new EnumMap<>(PointsLedger.Source.class);
+        Map<PointsLedger.Source, Integer> caps = new EnumMap<>(PointsLedger.Source.class);
+        for (PointsLedger.Source src : PointsLedger.Source.values()) {
+            String key = src.name().toLowerCase();
+            points.put(src, getConfig().getInt(l + "points." + key, 0));
+            caps.put(src, getConfig().getInt(l + "daily-cap." + key, 0));
+        }
+        ZoneId zone;
+        try {
+            zone = ZoneId.of(getConfig().getString(l + "timezone", "Europe/Paris"));
+        } catch (Exception e) {
+            zone = ZoneId.of("Europe/Paris");
+        }
+        ledger = new PointsLedger(points, caps, zone, System::currentTimeMillis);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -270,6 +328,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             }
             sync(() -> {
                 if (!player.isOnline()) return;
+                if (!lobbyMode && entry != null && campus(entry.campus()) != null) {
+                    campusOf.put(uuid, entry.campus());
+                }
                 if (lobbyMode) lobbyJoin(player, entry);
                 else survivalJoin(player, entry);
             });
@@ -331,6 +392,145 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         lastAction.remove(event.getPlayer().getUniqueId());
         verified.remove(event.getPlayer().getUniqueId());
+        campusOf.remove(event.getPlayer().getUniqueId());
+        lastPos.remove(event.getPlayer().getUniqueId());
+    }
+
+    // ---------------------------------------------------------------- campus ranking
+
+    /** Gives points to the player's campus (survival only). Shows the gain when {@code show} is true. */
+    private void award(Player player, PointsLedger.Source source, boolean show) {
+        if (lobbyMode || !leaderboardOn) return;
+        String id = campusOf.get(player.getUniqueId());
+        if (id == null) return;
+        int given = ledger.award(player.getUniqueId(), player.getName(), id, source);
+        if (given > 0 && show) player.sendActionBar(msg("points-earned", "points", String.valueOf(given),
+                "campus", campus(id) == null ? id : campus(id).name()));
+    }
+
+    @EventHandler
+    public void onAdvancement(PlayerAdvancementDoneEvent event) {
+        // Recipe unlocks are advancements too; they are not achievements.
+        if (event.getAdvancement().getKey().getKey().startsWith("recipes/")) return;
+        award(event.getPlayer(), PointsLedger.Source.ADVANCEMENT, true);
+    }
+
+    @EventHandler
+    public void onKill(EntityDeathEvent event) {
+        Entity dead = event.getEntity();
+        Player killer = event.getEntity().getKiller();
+        if (killer == null) return;
+        if (dead instanceof EnderDragon || dead instanceof Wither || dead instanceof Warden
+                || dead instanceof ElderGuardian) {
+            award(killer, PointsLedger.Source.BOSS, true);
+        } else if (dead instanceof Monster && !dead.fromMobSpawner()) {
+            award(killer, PointsLedger.Source.MOB, false);
+        }
+    }
+
+    /** Every minute: one playtime point for each player who moved or turned since the last check (not AFK). */
+    private void playtimeTick() {
+        if (!leaderboardOn) return;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            Location now = p.getLocation();
+            Location before = lastPos.put(p.getUniqueId(), now);
+            if (before != null && before.getWorld() == now.getWorld()
+                    && (before.distanceSquared(now) > 4 || Math.abs(before.getYaw() - now.getYaw()) > 10)) {
+                award(p, PointsLedger.Source.PLAYTIME, false);
+            }
+        }
+    }
+
+    /** Writes the points earned since the last flush. On failure they go back to the ledger for the next try. */
+    private void flushPoints() {
+        Map<PointsLedger.Key, Long> batch = ledger.drain();
+        if (batch.isEmpty()) return;
+        try {
+            store.addPoints(season, batch);
+        } catch (SQLException e) {
+            ledger.restore(batch);
+            getLogger().warning("Cannot save campus points (will retry): " + e.getMessage());
+        }
+    }
+
+    /** Ranking lines, best first. Must run off the main thread (database). */
+    private List<Component> rankingLines(int limit) throws SQLException {
+        List<String> ids = new ArrayList<>();
+        for (Campus c : campuses) ids.add(c.id());
+        List<PointsLedger.Row> rows = PointsLedger.rank(ids, store.campusTotals(season), store.campusMembers(),
+                rankByAverage);
+        List<Component> lines = new ArrayList<>();
+        lines.add(msg("ranking-title", "season", season, "mode", rankByAverage ? "moyenne par membre" : "total"));
+        for (int i = 0; i < Math.min(limit, rows.size()); i++) {
+            PointsLedger.Row r = rows.get(i);
+            Campus c = campus(r.campus());
+            String score = rankByAverage ? String.format("%.1f", r.score()) : String.valueOf(r.points());
+            lines.add(msg(i < 3 ? "ranking-line-top" : "ranking-line", "rank", String.valueOf(i + 1),
+                    "campus", c == null ? r.campus() : c.name(), "score", score,
+                    "members", String.valueOf(r.members())));
+        }
+        return lines;
+    }
+
+    private void showRanking(Player player, String campusId) {
+        if (throttled(player)) return;
+        Campus filter = campusId == null ? null : campus(campusId);
+        if (campusId != null && filter == null) {
+            player.sendMessage(msg("ranking-unknown"));
+            return;
+        }
+        async(() -> {
+            try {
+                List<Component> lines = new ArrayList<>();
+                if (filter == null) {
+                    lines.addAll(rankingLines(campuses.size()));
+                    lines.add(msg("ranking-mine", "points", String.valueOf(store.playerPoints(season,
+                            player.getUniqueId()))));
+                } else {
+                    lines.add(msg("ranking-campus-title", "campus", filter.name(), "season", season));
+                    int i = 1;
+                    for (CampusStore.PlayerScore ps : store.topPlayers(season, filter.id(), 10)) {
+                        lines.add(msg("ranking-player", "rank", String.valueOf(i++), "player", ps.name(),
+                                "points", String.valueOf(ps.points())));
+                    }
+                    if (i == 1) lines.add(msg("ranking-empty"));
+                }
+                sync(() -> lines.forEach(player::sendMessage));
+            } catch (SQLException e) {
+                getLogger().warning("ranking failed: " + e.getMessage());
+                sync(() -> player.sendMessage(msg("error")));
+            }
+        });
+    }
+
+    /** Lobby: (re)creates the floating ranking where an admin placed it, and updates its text. */
+    private void refreshBoard() {
+        if (!lobbyMode || !leaderboardOn || !spawns.isSet("board.world")) return;
+        World world = Bukkit.getWorld(spawns.getString("board.world", "world"));
+        if (world == null) return;
+        Location at = new Location(world, spawns.getDouble("board.x"), spawns.getDouble("board.y"),
+                spawns.getDouble("board.z"));
+        if (!world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) return;
+        if (board == null || !board.isValid()) {
+            board = world.spawn(at, TextDisplay.class, d -> {
+                d.setPersistent(false);
+                d.setBillboard(Display.Billboard.CENTER);
+                d.setLineWidth(300);
+                d.text(msg("ranking-loading"));
+            });
+        }
+        int limit = getConfig().getInt("leaderboard.board-lines", 14);
+        async(() -> {
+            try {
+                Component text = Component.join(net.kyori.adventure.text.JoinConfiguration.newlines(),
+                        rankingLines(limit));
+                sync(() -> {
+                    if (board != null && board.isValid()) board.text(text);
+                });
+            } catch (SQLException e) {
+                getLogger().warning("board refresh failed: " + e.getMessage());
+            }
+        });
     }
 
     /** Unverified players cannot chat: anyone with a Minecraft account can reach the lobby, so no spam or abuse. */
@@ -632,6 +832,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (command.getName().equalsIgnoreCase("classement")) {
+            if (!(sender instanceof Player player)) return true;
+            if (!leaderboardOn) player.sendMessage(msg("ranking-disabled"));
+            else showRanking(player, args.length > 0 ? args[0] : null);
+            return true;
+        }
         if (command.getName().equalsIgnoreCase("verify")) {
             if (sender instanceof Player player) verifyCommand(player, args);
             return true;
@@ -719,6 +925,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 async(() -> {
                     try {
                         store.setCampus(target.getUniqueId(), target.getName(), c.id(), true);
+                        if (!lobbyMode) campusOf.put(target.getUniqueId(), c.id());
                         audit(sender, "moved " + target.getName() + " (" + target.getUniqueId() + ") to " + c.id());
                         sync(() -> sender.sendMessage(target.getName() + " is now in " + c.name()
                                 + ". They respawn in the zone on next survival join."));
@@ -726,6 +933,55 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                         sync(() -> sender.sendMessage("Database error: " + e.getMessage()));
                     }
                 });
+            }
+            case "points" -> {
+                Campus c = args.length < 3 ? null : campus(args[1]);
+                long amount;
+                try {
+                    amount = args.length < 3 ? 0 : Long.parseLong(args[2]);
+                } catch (NumberFormatException e) {
+                    amount = 0;
+                }
+                if (c == null || amount == 0 || Math.abs(amount) > 100_000) {
+                    sender.sendMessage("Usage: /campus points <campus-id> <points, negative to remove> [reason]");
+                    return true;
+                }
+                String reason = args.length > 3 ? String.join(" ", java.util.Arrays.copyOfRange(args, 3, args.length))
+                        : "no reason";
+                long fa = amount;
+                async(() -> {
+                    try {
+                        store.addPoints(season, Map.of(new PointsLedger.Key(CampusStore.EVENT, "[event]", c.id()), fa));
+                        audit(sender, (fa > 0 ? "gave " : "removed ") + Math.abs(fa) + " points to " + c.id()
+                                + " (" + reason + ")");
+                        sync(() -> sender.sendMessage(Math.abs(fa) + " points " + (fa > 0 ? "given to " : "removed from ")
+                                + c.name() + "."));
+                    } catch (SQLException e) {
+                        sync(() -> sender.sendMessage("Database error: " + e.getMessage()));
+                    }
+                });
+            }
+            case "board" -> {
+                if (!(sender instanceof Player player) || !lobbyMode) {
+                    sender.sendMessage("Run /campus board in game, in the lobby, where the ranking should float.");
+                    return true;
+                }
+                Location l = player.getLocation();
+                spawns.set("board.world", l.getWorld().getName());
+                spawns.set("board.x", l.getX());
+                spawns.set("board.y", l.getY() + 2.5);
+                spawns.set("board.z", l.getZ());
+                try {
+                    spawns.save(spawnsFile);
+                } catch (IOException e) {
+                    sender.sendMessage("Could not save spawns.yml: " + e.getMessage());
+                    return true;
+                }
+                if (board != null) board.remove();
+                board = null;
+                refreshBoard();
+                audit(sender, "placed the ranking board at " + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ());
+                sender.sendMessage("Ranking board placed. It refreshes every minute.");
             }
             case "verify", "unverify" -> {
                 Player target = args.length < 2 ? null : Bukkit.getPlayerExact(args[1]);
@@ -753,7 +1009,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 });
             }
             default -> sender.sendMessage("Usage: /campus [setspawn <id> | set <player> <id> | verify <player> "
-                    + "| unverify <player> | reload]");
+                    + "| unverify <player> | points <id> <n> [reason] | board | reload]");
         }
         return true;
     }
