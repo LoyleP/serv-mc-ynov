@@ -40,7 +40,7 @@ de sa barre d'objets.
 
 - `season: "2026-2027"` : change le nom pour démarrer une nouvelle saison à zéro. Les anciennes restent en base.
 - `rank-by: total` ou `average` : `total` favorise les gros campus (Paris), `average` (points par membre) laisse
-  un petit campus très actif gagner. À choisir ensemble avant le lancement.
+  un petit campus très actif gagner. **Décision : on garde `total`** (réglage par défaut, rien à changer).
 - `points:` et `daily-cap:` : le barème du tableau ci-dessus. Mettre une source à 0 la désactive.
 - **Mets les mêmes réglages `leaderboard` sur le lobby et le survival**, sinon le panneau du lobby et le
   survival ne parleront pas de la même saison.
