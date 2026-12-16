@@ -35,7 +35,7 @@ blocs de commande, une capacité sous 200 joueurs et une distance de vue qui fer
 En production, il refuse en plus : les serveurs lancés en root, les fichiers secrets lisibles par d'autres
 utilisateurs de la machine, et un mot de passe (base ou mail) écrit en clair dans `config.yml`.
 
-La **production** est signalée par le fichier `.run/production` (créé par `deploy/harden-vps.sh`) ou par la
+La **production** est signalée par le fichier `.run/production` (créé par `deploy/install-services.sh`) ou par la
 variable `YNOV_ENV=production`. Sur une machine de production, `test-bot/testmode.py on` est refusé.
 
 Lancer la vérification à la main : `python3 -I scripts/preflight.py` (Python 3.11 ou plus).
