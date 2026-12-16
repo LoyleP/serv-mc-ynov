@@ -17,6 +17,7 @@ Un rapport court par feature : ce qui a changé, pourquoi, et ce que tu dois fai
 | 11 | [Chat de campus](11-chat-campus.md) | `feature/campus-chat` |
 | 12 | [Événements inter-campus](12-evenements-inter-campus.md) | `feature/campus-events` |
 | 13 | [Page de statistiques publique](13-page-stats-publique.md) | `feature/stats-page` |
+| 14 | [Pont Discord](14-pont-discord.md) | `feature/discord-bridge` |
 
 ## Lancer le serveur en local (sur ton Mac)
 
