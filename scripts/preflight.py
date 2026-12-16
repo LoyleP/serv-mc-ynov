@@ -92,8 +92,12 @@ for server in BACKENDS:
     if p.get("server-ip", "") not in LOCAL_HOSTS:
         warn(f"{server}/server.properties: server-ip should be 127.0.0.1 so players can only come through Velocity",
              prod_error=True)
-    if p.get("white-list") != "true" or p.get("enforce-whitelist") != "true":
-        fail(f"{server}/server.properties: white-list and enforce-whitelist must both be true")
+    plugin_cfg = ROOT / server / "plugins" / "YnovCampus" / "config.yml"
+    verification = plugin_cfg.is_file() and re.search(r"(?m)^verification:\n(?:[ #].*\n)*?  enabled: true\b",
+                                                       plugin_cfg.read_text(encoding="utf-8").replace("\r\n", "\n"))
+    if not verification and (p.get("white-list") != "true" or p.get("enforce-whitelist") != "true"):
+        fail(f"{server}/server.properties: white-list and enforce-whitelist must both be true "
+             "(or turn on verification in plugins/YnovCampus/config.yml)")
     if p.get("enable-rcon") == "true":
         if len(p.get("rcon.password", "")) < 20:
             fail(f"{server}/server.properties: RCON is on with a weak password (20+ characters, or disable it)")

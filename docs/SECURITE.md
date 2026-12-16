@@ -59,7 +59,9 @@ Lancer la vérification à la main : `python3 -I scripts/preflight.py` (Python 3
 `scripts/servers.sh` est écrit pour macOS (JDK dans `tools/jdk/Contents/Home`, MariaDB Homebrew) : il faudra
 l'adapter à Linux, idéalement avec un service systemd par serveur.
 
-## Limite actuelle
+## Vérification étudiant
 
-La whitelist est remplie à la main. Pour tous les Ynov de France, il faudra vérifier automatiquement qu'un joueur
-est étudiant (voir les idées de features).
+Avec `verification.enabled: true` (dans `plugins/YnovCampus/config.yml`, lobby et survival), plus besoin de
+whitelist : chacun entre dans le lobby avec son compte Minecraft, mais ne peut ni parler, ni choisir de campus, ni
+aller en survival tant qu'il n'a pas validé un code reçu sur son adresse Ynov (`/verify`). Voir
+`docs/rapports/03-verification-etudiant.md`. `preflight.py` accepte alors une whitelist coupée.

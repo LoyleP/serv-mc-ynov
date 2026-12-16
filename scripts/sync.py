@@ -39,8 +39,16 @@ for server in ("lobby", "survival"):
     cfg = ROOT / server / "config" / "paper-global.yml"
     cfg.write_text(re.sub(r"(  velocity:\n    enabled: true\n    online-mode: )(true|false)", lambda m: m.group(1) + value,
                           cfg.read_text(encoding="utf-8")), encoding="utf-8")
-if not test:
-    db = sqlite3.connect(ROOT / "shared" / "campus.db")
+db = sqlite3.connect(ROOT / "shared" / "campus.db")
+db.execute("CREATE TABLE IF NOT EXISTS campus_players (uuid VARCHAR(36) NOT NULL PRIMARY KEY, "
+           "name VARCHAR(16) NOT NULL, campus VARCHAR(48) NOT NULL, spawned INT NOT NULL DEFAULT 0)")
+db.execute("CREATE TABLE IF NOT EXISTS campus_verified (uuid VARCHAR(36) NOT NULL PRIMARY KEY, "
+           "name VARCHAR(16) NOT NULL, email_hash VARCHAR(80) NOT NULL UNIQUE, verified_at BIGINT NOT NULL)")
+db.execute("DELETE FROM campus_verified WHERE uuid = ?", (bot_uuid,))
+if test:
+    # The test bot has no school e-mail: it is verified for the duration of test mode only.
+    db.execute("INSERT INTO campus_verified VALUES (?, ?, ?, 0)", (bot_uuid, BOT, "test-bot:" + bot_uuid))
+else:
     db.execute("DELETE FROM campus_players WHERE uuid = ?", (bot_uuid,))
-    db.commit()
+db.commit()
 print("whitelist:", ", ".join(p["name"] for p in entries), "| test mode", "ON" if test else "off")

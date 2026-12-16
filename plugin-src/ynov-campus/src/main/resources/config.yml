@@ -26,6 +26,37 @@ zone-protect-margin: 8              # extra blocks protected around each island
 # Arrival spot, relative to the island centre (x/z) and ground level (y), measured at Paris Ouest.
 zone-spawn: { dx: 14.99, dy: 12.6, dz: 8.9, yaw: 169.65 }
 
+# Student verification: a player proves they are at Ynov with a code sent to their school address, before choosing a
+# campus. With it on, the lobby needs no whitelist (anyone with a Minecraft account can enter, but can only /verify:
+# no chat, no menu, no survival). Same value on lobby and survival; only the lobby sends e-mails.
+# The database keeps a SHA-256 of the address, never the address itself. One address = one Minecraft account.
+verification:
+  enabled: false
+  allowed-domains: ["ynov.com"]      # exact domains after the @; check the real student domain(s) before launch
+  code-ttl-minutes: 15
+  max-attempts: 5                    # wrong codes before the code is cancelled
+  resend-cooldown-seconds: 60
+  max-codes-per-player-per-hour: 3
+  max-codes-per-email-per-hour: 3    # nobody can flood a student's inbox
+  max-codes-per-minute: 20           # whole server, protects the SMTP account
+  smtp:
+    host: ""                         # e.g. ssl0.ovh.net (OVH mail) or smtp-relay.brevo.com
+    port: 587
+    tls: starttls                    # starttls (587) | ssl (465) | none (local tests only, login refused)
+    user: ""
+    password: ""                     # better: environment variable YNOV_SMTP_PASSWORD
+    from: "minecraft@example.org"
+    from-name: "Serveur Minecraft Ynov"
+  mail-subject: "Ton code Minecraft Ynov : {code}"
+  mail-body: |
+    Salut {player} !
+
+    Ton code pour rejoindre le serveur Minecraft inter-campus Ynov : {code}
+
+    Tape /verify {code} dans le lobby. Il expire dans {minutes} minutes.
+
+    Tu n'as rien demandé ? Ignore ce message : sans le code, personne ne peut utiliser ton adresse.
+
 # Draft list: confirm against the official Ynov campus list before launch.
 campuses:
   - { id: paris-ouest,   name: "Paris Ouest (Nanterre)", icon: BLUE_BANNER }
@@ -52,3 +83,22 @@ messages:
   no-campus: "<red>Choisis d'abord ton campus dans le lobby."
   welcome: "<green>Bienvenue dans la zone <white>{campus}<green> !"
   error: "<red>Erreur interne, réessaie dans un instant."
+  verify-prompt: "<gold>Bienvenue ! Vérifie que tu es étudiant Ynov : tape <white>/verify prenom.nom@{domain}</white>, puis <white>/verify <code></white> avec le code reçu par mail."
+  verify-required: "<red>Vérifie d'abord ton adresse Ynov dans le lobby avec <white>/verify</white>."
+  verify-chat: "<red>Le chat s'ouvre une fois ton adresse Ynov vérifiée (<white>/verify</white>)."
+  verify-lobby-only: "<red>La vérification se fait dans le lobby."
+  verify-disabled: "<gray>La vérification n'est pas activée sur ce serveur."
+  verify-already: "<green>Ton adresse Ynov est déjà vérifiée."
+  verify-bad-email: "<red>Adresse invalide. Exemple : <white>/verify prenom.nom@ynov.com"
+  verify-sending: "<gray>Envoi du code..."
+  verify-sent: "<green>Code envoyé à <white>{email}</white>. Tape <white>/verify <code></white> (valable {minutes} min). Pense à regarder les spams."
+  verify-send-failed: "<red>Le mail n'a pas pu partir. Réessaie plus tard ou préviens un admin."
+  verify-cooldown: "<red>Attends encore {seconds} s avant de redemander un code."
+  verify-limit: "<red>Trop de codes demandés. Réessaie dans {minutes} min."
+  verify-busy: "<red>Beaucoup de demandes en ce moment, réessaie dans une minute."
+  verify-wrong: "<red>Code incorrect. Encore {left} essai(s)."
+  verify-expired: "<red>Code expiré. Redemande-en un avec <white>/verify prenom.nom@ynov.com"
+  verify-locked: "<red>Trop d'erreurs, ce code est annulé. Redemande-en un."
+  verify-no-code: "<red>Aucun code en attente. Commence par <white>/verify prenom.nom@ynov.com"
+  verify-email-taken: "<red>Cette adresse a déjà vérifié un autre compte Minecraft. Contacte un admin si c'est une erreur."
+  verify-success: "<green>Adresse vérifiée, bienvenue ! Choisis maintenant ton campus."

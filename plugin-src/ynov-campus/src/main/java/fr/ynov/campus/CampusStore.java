@@ -47,6 +47,13 @@ final class CampusStore {
                     + "name VARCHAR(16) NOT NULL, "
                     + "campus VARCHAR(48) NOT NULL, "
                     + "spawned INT NOT NULL DEFAULT 0)");
+            // Verified students. Only a SHA-256 of the school address is kept (no readable personal data), which is
+            // enough to stop one address from verifying several Minecraft accounts.
+            s.execute("CREATE TABLE IF NOT EXISTS campus_verified ("
+                    + "uuid VARCHAR(36) NOT NULL PRIMARY KEY, "
+                    + "name VARCHAR(16) NOT NULL, "
+                    + "email_hash VARCHAR(80) NOT NULL UNIQUE, "
+                    + "verified_at BIGINT NOT NULL)");
         }
     }
 
@@ -91,6 +98,53 @@ final class CampusStore {
                 ps.setString(3, campus);
                 ps.executeUpdate();
             }
+        }
+    }
+
+    boolean isVerified(UUID uuid) throws SQLException {
+        try (Connection c = open();
+             PreparedStatement ps = c.prepareStatement("SELECT 1 FROM campus_verified WHERE uuid = ?")) {
+            ps.setString(1, uuid.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /**
+     * Marks the player as verified with this address hash. Returns false, and changes nothing, when the address
+     * already verified another account. The UNIQUE constraint backs this check if two requests race.
+     */
+    boolean setVerified(UUID uuid, String name, String emailHash) throws SQLException {
+        try (Connection c = open()) {
+            try (PreparedStatement ps = c.prepareStatement("SELECT uuid FROM campus_verified WHERE email_hash = ?")) {
+                ps.setString(1, emailHash);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && !rs.getString(1).equals(uuid.toString())) return false;
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM campus_verified WHERE uuid = ?")) {
+                ps.setString(1, uuid.toString());
+                ps.executeUpdate();
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO campus_verified (uuid, name, email_hash, verified_at) VALUES (?, ?, ?, ?)")) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, name);
+                ps.setString(3, emailHash);
+                ps.setLong(4, System.currentTimeMillis());
+                ps.executeUpdate();
+            }
+            return true;
+        }
+    }
+
+    /** Removes the verification (the address becomes free again). Returns true if the player was verified. */
+    boolean unverify(UUID uuid) throws SQLException {
+        try (Connection c = open();
+             PreparedStatement ps = c.prepareStatement("DELETE FROM campus_verified WHERE uuid = ?")) {
+            ps.setString(1, uuid.toString());
+            return ps.executeUpdate() > 0;
         }
     }
 

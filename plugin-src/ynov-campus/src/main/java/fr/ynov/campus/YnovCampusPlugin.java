@@ -8,10 +8,12 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
+import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -52,6 +54,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private static final long ACTION_COOLDOWN_MS = 1500;
     /** Environment variable that overrides database.password, so the password can stay out of config.yml. */
     private static final String DB_PASSWORD_ENV = "YNOV_CAMPUS_DB_PASSWORD";
+    /** Environment variable that overrides verification.smtp.password. */
+    private static final String SMTP_PASSWORD_ENV = "YNOV_SMTP_PASSWORD";
+    private static final String BYPASS = "ynov.campus.bypass";
 
     private final List<Campus> campuses = new ArrayList<>();
     private CampusStore store;
@@ -60,6 +65,11 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private File spawnsFile;
     private YamlConfiguration spawns;
     private final Map<UUID, Long> lastAction = new ConcurrentHashMap<>();
+    private boolean verifyEnabled;
+    private VerificationCodes codes;
+    private Mailer mailer;
+    /** Players online on this server whose student e-mail is verified (filled on join from the database). */
+    private final Set<UUID> verified = ConcurrentHashMap.newKeySet();
 
     private static final class Menu implements InventoryHolder {
         private Inventory inventory;
@@ -107,8 +117,40 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             getLogger().severe("Cannot open the campus database: " + e.getMessage());
             return false;
         }
-        getLogger().info("Mode " + (lobbyMode ? "lobby" : "survival") + ", " + campuses.size() + " campuses.");
+        loadVerification();
+        getLogger().info("Mode " + (lobbyMode ? "lobby" : "survival") + ", " + campuses.size() + " campuses"
+                + ", student verification " + (verifyEnabled ? "ON" : "off") + ".");
         return true;
+    }
+
+    private void loadVerification() {
+        verifyEnabled = getConfig().getBoolean("verification.enabled", false);
+        String v = "verification.";
+        codes = new VerificationCodes(getConfig().getStringList(v + "allowed-domains"),
+                new VerificationCodes.Limits(
+                        getConfig().getLong(v + "code-ttl-minutes", 15) * 60_000L,
+                        getConfig().getInt(v + "max-attempts", 5),
+                        getConfig().getLong(v + "resend-cooldown-seconds", 60) * 1000L,
+                        getConfig().getInt(v + "max-codes-per-player-per-hour", 3),
+                        getConfig().getInt(v + "max-codes-per-email-per-hour", 3),
+                        getConfig().getInt(v + "max-codes-per-minute", 20)),
+                System::currentTimeMillis);
+        String password = System.getenv(SMTP_PASSWORD_ENV);
+        if (password == null || password.isEmpty()) password = getConfig().getString(v + "smtp.password", "");
+        mailer = new Mailer(new Mailer.Settings(
+                getConfig().getString(v + "smtp.host", ""),
+                getConfig().getInt(v + "smtp.port", 587),
+                getConfig().getString(v + "smtp.tls", "starttls"),
+                getConfig().getString(v + "smtp.user", ""),
+                password,
+                getConfig().getString(v + "smtp.from", ""),
+                getConfig().getString(v + "smtp.from-name", "Serveur Minecraft Ynov")));
+        if (verifyEnabled && lobbyMode && getConfig().getString(v + "smtp.host", "").isEmpty()) {
+            getLogger().severe("verification is enabled but verification.smtp.host is empty: no code can be sent.");
+        }
+        if (verifyEnabled && getConfig().getStringList(v + "allowed-domains").isEmpty()) {
+            getLogger().severe("verification is enabled but verification.allowed-domains is empty.");
+        }
     }
 
     // ---------------------------------------------------------------- helpers
@@ -119,6 +161,23 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     private Component msg(String key, Campus campus) {
         return MM.deserialize(getConfig().getString("messages." + key, key).replace("{campus}", campus.name()));
+    }
+
+    private Component msg(String key, String... pairs) {
+        String text = getConfig().getString("messages." + key, key);
+        for (int i = 0; i + 1 < pairs.length; i += 2) text = text.replace("{" + pairs[i] + "}", pairs[i + 1]);
+        return MM.deserialize(text);
+    }
+
+    /** True when this player must still prove they are a Ynov student before playing. */
+    private boolean needsVerification(Player player) {
+        return verifyEnabled && !verified.contains(player.getUniqueId())
+                && !player.hasPermission(ADMIN) && !player.hasPermission(BYPASS);
+    }
+
+    private void promptVerification(Player player) {
+        player.sendMessage(msg("verify-prompt", "domain", String.join(", @",
+                getConfig().getStringList("verification.allowed-domains"))));
     }
 
     private Campus campus(String id) {
@@ -203,6 +262,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             CampusStore.Entry entry;
             try {
                 entry = store.get(uuid);
+                if (verifyEnabled && store.isVerified(uuid)) verified.add(uuid);
             } catch (SQLException e) {
                 getLogger().warning("Lookup failed for " + player.getName() + ": " + e.getMessage());
                 sync(() -> player.sendMessage(msg("error")));
@@ -217,6 +277,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     }
 
     private void lobbyJoin(Player player, CampusStore.Entry entry) {
+        if (needsVerification(player)) {
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                if (player.isOnline()) promptVerification(player);
+            }, 20L);
+            return;
+        }
         Campus chosen = entry == null ? null : campus(entry.campus());
         if (chosen == null) {
             Bukkit.getScheduler().runTaskLater(this, () -> {
@@ -229,7 +295,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     }
 
     private void survivalJoin(Player player, CampusStore.Entry entry) {
-        if (player.hasPermission("ynov.campus.bypass")) return;
+        if (player.hasPermission(BYPASS)) return;
+        if (needsVerification(player)) {
+            player.sendMessage(msg("verify-required"));
+            connect(player, getConfig().getString("lobby-server", "lobby"));
+            return;
+        }
         Campus chosen = entry == null ? null : campus(entry.campus());
         if (chosen == null) {
             player.sendMessage(msg("no-campus"));
@@ -259,6 +330,16 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         lastAction.remove(event.getPlayer().getUniqueId());
+        verified.remove(event.getPlayer().getUniqueId());
+    }
+
+    /** Unverified players cannot chat: anyone with a Minecraft account can reach the lobby, so no spam or abuse. */
+    @EventHandler
+    public void onChat(AsyncChatEvent event) {
+        if (lobbyMode && needsVerification(event.getPlayer())) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(msg("verify-chat"));
+        }
     }
 
     @EventHandler
@@ -268,7 +349,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         ItemStack item = event.getItem();
         if (item == null || item.getType() != Material.COMPASS) return;
         event.setCancelled(true);
-        openMenu(event.getPlayer());
+        if (needsVerification(event.getPlayer())) promptVerification(event.getPlayer());
+        else openMenu(event.getPlayer());
     }
 
     @EventHandler
@@ -310,6 +392,14 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         UUID uuid = player.getUniqueId();
         async(() -> {
             try {
+                if (verifyEnabled && !player.hasPermission(ADMIN) && !player.hasPermission(BYPASS)
+                        && !store.isVerified(uuid)) {
+                    sync(() -> {
+                        player.closeInventory();
+                        promptVerification(player);
+                    });
+                    return;
+                }
                 CampusStore.Entry entry = store.get(uuid);
                 if (entry != null && entry.spawned() && !chosen.id().equals(entry.campus()) && !player.hasPermission(ADMIN)) {
                     sync(() -> {
@@ -459,8 +549,93 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     // ---------------------------------------------------------------- commands
 
+    private void verifyCommand(Player player, String[] args) {
+        if (!lobbyMode) {
+            player.sendMessage(msg("verify-lobby-only"));
+            return;
+        }
+        if (!verifyEnabled) {
+            player.sendMessage(msg("verify-disabled"));
+            return;
+        }
+        if (verified.contains(player.getUniqueId())) {
+            player.sendMessage(msg("verify-already"));
+            return;
+        }
+        if (args.length != 1) {
+            promptVerification(player);
+            return;
+        }
+        if (throttled(player)) return;
+        UUID uuid = player.getUniqueId();
+        if (args[0].matches("\\d{6}")) {
+            VerificationCodes.Checked r = codes.check(uuid, args[0]);
+            switch (r.status()) {
+                case OK -> async(() -> {
+                    try {
+                        boolean ok = store.setVerified(uuid, player.getName(), VerificationCodes.hashEmail(r.email()));
+                        sync(() -> {
+                            if (!ok) {
+                                player.sendMessage(msg("verify-email-taken"));
+                                return;
+                            }
+                            verified.add(uuid);
+                            getLogger().info("[verify] " + player.getName() + " (" + uuid + ") verified a "
+                                    + r.email().substring(r.email().indexOf('@')) + " address");
+                            player.sendMessage(msg("verify-success"));
+                            if (player.isOnline()) openMenu(player);
+                        });
+                    } catch (SQLException e) {
+                        getLogger().warning("setVerified failed: " + e.getMessage());
+                        sync(() -> player.sendMessage(msg("error")));
+                    }
+                });
+                case WRONG -> player.sendMessage(msg("verify-wrong", "left", String.valueOf(r.attemptsLeft())));
+                case EXPIRED -> player.sendMessage(msg("verify-expired"));
+                case LOCKED -> player.sendMessage(msg("verify-locked"));
+                case NO_CODE -> player.sendMessage(msg("verify-no-code"));
+            }
+            return;
+        }
+        VerificationCodes.Issued issued = codes.issue(uuid, args[0]);
+        String wait = String.valueOf(Math.max(1, (issued.waitSeconds() + 59) / 60));
+        switch (issued.status()) {
+            case OK -> {
+                String email = VerificationCodes.normalize(args[0]);
+                long minutes = getConfig().getLong("verification.code-ttl-minutes", 15);
+                String subject = getConfig().getString("verification.mail-subject", "Code: {code}")
+                        .replace("{code}", issued.code());
+                String body = getConfig().getString("verification.mail-body", "{code}")
+                        .replace("{code}", issued.code()).replace("{player}", player.getName())
+                        .replace("{minutes}", String.valueOf(minutes));
+                player.sendMessage(msg("verify-sending"));
+                async(() -> {
+                    try {
+                        mailer.send(email, subject, body);
+                        sync(() -> player.sendMessage(msg("verify-sent", "email", email,
+                                "minutes", String.valueOf(minutes))));
+                    } catch (Exception e) {
+                        codes.cancel(uuid);
+                        getLogger().warning("Cannot send the verification e-mail: " + e.getMessage());
+                        sync(() -> player.sendMessage(msg("verify-send-failed")));
+                    }
+                });
+            }
+            case BAD_EMAIL -> player.sendMessage(msg("verify-bad-email"));
+            case BAD_DOMAIN -> promptVerification(player);
+            case PLAYER_COOLDOWN -> player.sendMessage(msg("verify-cooldown",
+                    "seconds", String.valueOf(issued.waitSeconds())));
+            case PLAYER_LIMIT, EMAIL_LIMIT -> player.sendMessage(msg("verify-limit", "minutes", wait));
+            case GLOBAL_LIMIT -> player.sendMessage(msg("verify-busy"));
+        }
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (command.getName().equalsIgnoreCase("verify")) {
+            if (sender instanceof Player player) verifyCommand(player, args);
+            return true;
+        }
         if (command.getName().equalsIgnoreCase("play")) {
             if (!(sender instanceof Player player)) return true;
             if (!lobbyMode) {
@@ -468,6 +643,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 return true;
             }
             if (throttled(player)) return true;
+            if (needsVerification(player)) {
+                promptVerification(player);
+                return true;
+            }
             async(() -> {
                 CampusStore.Entry entry = null;
                 try {
@@ -485,7 +664,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         }
 
         if (args.length == 0) {
-            if (sender instanceof Player player && lobbyMode) openMenu(player);
+            if (sender instanceof Player player && lobbyMode) {
+                if (needsVerification(player)) promptVerification(player);
+                else openMenu(player);
+            }
             else sender.sendMessage("Usage: /campus [setspawn <id> | set <player> <id> | reload]");
             return true;
         }
@@ -545,7 +727,33 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                     }
                 });
             }
-            default -> sender.sendMessage("Usage: /campus [setspawn <id> | set <player> <id> | reload]");
+            case "verify", "unverify" -> {
+                Player target = args.length < 2 ? null : Bukkit.getPlayerExact(args[1]);
+                if (target == null) {
+                    sender.sendMessage("Usage: /campus " + args[0].toLowerCase() + " <online-player>");
+                    return true;
+                }
+                boolean add = args[0].equalsIgnoreCase("verify");
+                UUID id = target.getUniqueId();
+                async(() -> {
+                    try {
+                        // A manual verification has no address: its hash slot holds a marker unique to the player.
+                        boolean done = add ? store.setVerified(id, target.getName(), "manual:" + id) : store.unverify(id);
+                        if (done) {
+                            if (add) verified.add(id);
+                            else verified.remove(id);
+                            audit(sender, (add ? "verified " : "unverified ") + target.getName() + " (" + id + ")");
+                        }
+                        sync(() -> sender.sendMessage(target.getName() + (done
+                                ? (add ? " is now verified." : " is no longer verified; their address is free again.")
+                                : " was not verified.")));
+                    } catch (SQLException e) {
+                        sync(() -> sender.sendMessage("Database error: " + e.getMessage()));
+                    }
+                });
+            }
+            default -> sender.sendMessage("Usage: /campus [setspawn <id> | set <player> <id> | verify <player> "
+                    + "| unverify <player> | reload]");
         }
         return true;
     }
