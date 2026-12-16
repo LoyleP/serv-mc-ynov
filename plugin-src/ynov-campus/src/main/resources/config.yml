@@ -79,6 +79,13 @@ moderation:
   # Commands a muted player cannot use (otherwise they would keep talking in private messages).
   blocked-commands-when-muted: [msg, tell, w, whisper, me, r, reply, teammsg, tm, cc]
 
+# /hub and /visit (survival). Moderators skip the cooldown and the combat check.
+travel:
+  cooldown-seconds: 300     # between two teleports of the same player
+  warmup-seconds: 5         # standing still before leaving; moving or taking damage cancels
+  combat-seconds: 15        # refused this long after hitting or being hit by a player
+  no-pvp-on-islands: true   # nobody can kill players arriving on a campus island
+
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).
@@ -165,6 +172,15 @@ messages:
   mod-history-line: "<gray>[{type}] <white>{reason} <gray>par {by}, il y a {ago}, {until} ({state})"
   mod-you-are-muted: "<red>Tu es muet ({until}). Raison : {reason}"
   mod-ban-screen: "<red><bold>Tu es banni du serveur Minecraft Ynov</bold></red>\n\n<gray>Raison : <white>{reason}</white>\n<gray>Durée : <white>{until}</white>\n\n<gray>Contestation : contacte un admin sur le Discord."
+  travel-lobby: "<gray>Dans le lobby, tape <white>/play</white> pour rejoindre le survival."
+  travel-visit-usage: "<gray>Usage : <white>/visit <campus></white>. Campus : <white>{campuses}"
+  travel-already: "<red>Une téléportation est déjà en cours."
+  travel-in-combat: "<red>Tu es en combat : attends quelques secondes."
+  travel-cooldown: "<red>Prochaine téléportation possible dans {time}."
+  travel-warmup: "<gold>Téléportation vers {campus} dans {seconds} s, ne bouge pas..."
+  travel-cancelled-move: "<red>Téléportation annulée : tu as bougé."
+  travel-cancelled-damage: "<red>Téléportation annulée : tu as pris des dégâts."
+  travel-arrived: "<green>Bienvenue sur l'île de {campus} !"
   chat-muted: "<red>Doucement ! Tu pourras reparler dans {seconds} s."
   chat-repeated: "<red>Tu as déjà envoyé ce message."
   verify-timeout: "<red>Tu n'as pas vérifié ton adresse Ynov à temps. Reconnecte-toi quand tu as accès à tes mails."

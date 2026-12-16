@@ -122,6 +122,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 getCommand(c).setExecutor(moderation);
             }
             moderation.start();
+            Travel travel = new Travel(this);
+            getServer().getPluginManager().registerEvents(travel, this);
+            getCommand("hub").setExecutor(travel);
+            getCommand("visit").setExecutor(travel);
         } catch (SQLException e) {
             // Without it, bans would not be enforced: refuse to run rather than run unprotected.
             getLogger().severe("Cannot create the moderation tables: " + e.getMessage());
