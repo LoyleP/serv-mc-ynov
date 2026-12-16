@@ -94,6 +94,23 @@ campus-chat:
   campus-format: "<gold>[Campus <campus>]</gold> <name><gray>:</gray> <message>"
   moderators-see: true      # ynov.mod reads campus channels too (moderation needs it; tell the players)
 
+# Inter-campus events: for a set period, campuses compete on one objective; the best ones get ranking points at
+# the end (rewards: 1st, 2nd, 3rd...). Times are in leaderboard.timezone. Types:
+#   mine: break blocks (targets = block names). Blocks placed by players never count.
+#   kill: kill mobs (targets = entity names). Mobs from spawners, eggs or breeding never count.
+#   fish: catch something with a rod (targets = item names, or none for any catch).
+# daily-cap: max counted per player per day (0 = no cap). Never reuse an id: results are stored by id.
+# Names: https://jd.papermc.io/paper/org/bukkit/Material.html and .../entity/EntityType.html
+events:
+  - id: diamants-janvier
+    title: "Chasse aux diamants"
+    type: mine
+    targets: [DIAMOND_ORE, DEEPSLATE_DIAMOND_ORE]
+    start: "2027-01-11T18:00"
+    end: "2027-01-18T18:00"
+    daily-cap: 40
+    rewards: [500, 300, 150]
+
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).
@@ -193,6 +210,15 @@ messages:
   cc-no-campus: "<red>Choisis d'abord ton campus pour utiliser le chat de campus."
   cc-on: "<gold>Chat de campus activé : tes messages ne vont qu'à ton campus. <white>/cc</white> pour revenir au chat général."
   cc-off: "<gray>Retour au chat général."
+  event-none: "<gray>Aucun événement inter-campus prévu pour le moment."
+  event-next: "<gold>Prochain événement : <white>{title}</white> ({goal}), à partir de {start}."
+  event-started: "<gold><bold>Événement inter-campus :</bold> <white>{title}</white> ! <gray>Objectif : {goal}. Jusqu'à {end}. <white>/event</white> pour le classement."
+  event-finished: "<gold><bold>Fin de l'événement {title} !</bold> <white>{results}"
+  event-current: "<gold>{title} <gray>({goal}) : encore {left}. Récompenses : {rewards} points."
+  event-campus-line: "<gray>{rank}. <white>{campus} <gray>: {amount}"
+  event-top-players: "<gray>Meilleurs joueurs : <white>{players}"
+  event-mine: "<gray>Ta contribution : <white>{amount}</white> (max {cap} par jour, mise à jour toutes les 30 s)."
+  event-list-line: "<gold>{title} <gray>({goal}) : du {start} au {end}, <white>{state}"
   chat-muted: "<red>Doucement ! Tu pourras reparler dans {seconds} s."
   chat-repeated: "<red>Tu as déjà envoyé ce message."
   verify-timeout: "<red>Tu n'as pas vérifié ton adresse Ynov à temps. Reconnecte-toi quand tu as accès à tes mails."

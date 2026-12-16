@@ -1,5 +1,5 @@
 #!/bin/sh
-# Unit tests of the Bukkit-free classes (verification, ranking, pool, chat, moderation). Needs any JDK 17+ on the PATH.
+# Unit tests of the Bukkit-free classes (verification, ranking, pool, chat, moderation, events). Needs any JDK 17+ on the PATH.
 set -e
 cd "$(dirname "$0")"
 out="build/test-classes"
@@ -8,10 +8,11 @@ javac --release 17 -encoding UTF-8 -d "$out" \
   src/main/java/fr/ynov/campus/VerificationCodes.java src/main/java/fr/ynov/campus/Mailer.java \
   src/main/java/fr/ynov/campus/PointsLedger.java src/main/java/fr/ynov/campus/ConnectionPool.java \
   src/main/java/fr/ynov/campus/ChatGuard.java src/main/java/fr/ynov/campus/Durations.java \
-  src/main/java/fr/ynov/campus/RateLimiter.java \
+  src/main/java/fr/ynov/campus/RateLimiter.java src/main/java/fr/ynov/campus/EventRules.java \
   src/test/java/fr/ynov/campus/*.java
 java -cp "$out" fr.ynov.campus.VerificationTest
 java -cp "$out" fr.ynov.campus.LeaderboardTest
 java -cp "$out" fr.ynov.campus.ConnectionPoolTest
 java -cp "$out" fr.ynov.campus.ChatGuardTest
 java -cp "$out" fr.ynov.campus.ModerationTest
+java -cp "$out" fr.ynov.campus.EventRulesTest

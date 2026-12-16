@@ -52,6 +52,10 @@ commands:
     description: Campus chat. /cc switches your chat to your campus only (and back); /cc <message> sends one message.
     usage: /cc [message]
     aliases: [campuschat]
+  event:
+    description: The current inter-campus event and its standings. /event list shows them all.
+    usage: /event [list]
+    aliases: [evenement, defi]
   classement:
     description: Show the campus ranking of the season, or the best players of one campus.
     usage: /classement [campus-id]

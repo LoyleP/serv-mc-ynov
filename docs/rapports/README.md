@@ -15,6 +15,7 @@ Un rapport court par feature : ce qui a changé, pourquoi, et ce que tu dois fai
 | 9 | [Signalements et modération](09-moderation.md) | `feature/moderation` |
 | 10 | [/hub et /visit](10-hub-visites.md) | `feature/hub-visit` |
 | 11 | [Chat de campus](11-chat-campus.md) | `feature/campus-chat` |
+| 12 | [Événements inter-campus](12-evenements-inter-campus.md) | `feature/campus-events` |
 
 ## Lancer le serveur en local (sur ton Mac)
 

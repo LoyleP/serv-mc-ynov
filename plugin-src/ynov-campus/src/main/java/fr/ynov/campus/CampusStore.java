@@ -208,29 +208,36 @@ final class CampusStore implements AutoCloseable {
         if (batch.isEmpty()) return;
         try (Connection c = open()) {
             c.setAutoCommit(false);
-            try (PreparedStatement update = c.prepareStatement("UPDATE campus_points SET points = points + ?, name = ? "
-                    + "WHERE season = ? AND uuid = ? AND campus = ?");
-                 PreparedStatement insert = c.prepareStatement(
-                         "INSERT INTO campus_points (season, uuid, campus, name, points) VALUES (?, ?, ?, ?, ?)")) {
-                for (Map.Entry<PointsLedger.Key, Long> e : batch.entrySet()) {
-                    PointsLedger.Key k = e.getKey();
-                    update.setLong(1, e.getValue());
-                    update.setString(2, k.name());
-                    update.setString(3, season);
-                    update.setString(4, k.player().toString());
-                    update.setString(5, k.campus());
-                    if (update.executeUpdate() > 0) continue;
-                    insert.setString(1, season);
-                    insert.setString(2, k.player().toString());
-                    insert.setString(3, k.campus());
-                    insert.setString(4, k.name());
-                    insert.setLong(5, e.getValue());
-                    insert.executeUpdate();
-                }
+            try {
+                addPoints(c, season, batch);
                 c.commit();
             } catch (SQLException e) {
                 c.rollback();
                 throw e;
+            }
+        }
+    }
+
+    /** Same, inside a transaction the caller manages (to commit points together with other changes). */
+    static void addPoints(Connection c, String season, Map<PointsLedger.Key, Long> batch) throws SQLException {
+        try (PreparedStatement update = c.prepareStatement("UPDATE campus_points SET points = points + ?, name = ? "
+                + "WHERE season = ? AND uuid = ? AND campus = ?");
+             PreparedStatement insert = c.prepareStatement(
+                     "INSERT INTO campus_points (season, uuid, campus, name, points) VALUES (?, ?, ?, ?, ?)")) {
+            for (Map.Entry<PointsLedger.Key, Long> e : batch.entrySet()) {
+                PointsLedger.Key k = e.getKey();
+                update.setLong(1, e.getValue());
+                update.setString(2, k.name());
+                update.setString(3, season);
+                update.setString(4, k.player().toString());
+                update.setString(5, k.campus());
+                if (update.executeUpdate() > 0) continue;
+                insert.setString(1, season);
+                insert.setString(2, k.player().toString());
+                insert.setString(3, k.campus());
+                insert.setString(4, k.name());
+                insert.setLong(5, e.getValue());
+                insert.executeUpdate();
             }
         }
     }
