@@ -8,6 +8,39 @@ commands:
   campus:
     description: Open the campus menu (lobby) or manage campuses (admin).
     usage: /campus [setspawn <id> | set <player> <id> | verify <player> | unverify <player> | points <id> <n> [reason] | board | reload]
+  report:
+    description: Report a player to the moderators.
+    usage: /report <player> <reason>
+    aliases: [signaler]
+  reports:
+    description: List, close or go to the reports (moderators).
+    usage: /reports [close <id> [note] | tp <id>]
+    permission: ynov.mod
+  mute:
+    description: Mute a player on the whole network for a while.
+    usage: /mute <player> <duration (30m, 2h, 7d, perm)> <reason>
+    permission: ynov.mod
+  unmute:
+    description: Lift a mute.
+    usage: /unmute <player>
+    permission: ynov.mod
+  tempban:
+    description: Ban a player from the whole network for a while.
+    usage: /tempban <player> <duration (30m, 2h, 7d)> <reason>
+    permission: ynov.mod
+  ban:
+    description: Ban a player from the whole network for good.
+    usage: /ban <player> <reason>
+    permission: ynov.mod
+  unban:
+    description: Lift a ban.
+    usage: /unban <player>
+    permission: ynov.mod
+  sanctions:
+    description: Sanction history of a player.
+    usage: /sanctions <player>
+    aliases: [historique]
+    permission: ynov.mod
   classement:
     description: Show the campus ranking of the season, or the best players of one campus.
     usage: /classement [campus-id]
@@ -19,6 +52,9 @@ commands:
     description: Join the survival server with your chosen campus.
     usage: /play
 permissions:
+  ynov.mod:
+    description: Moderate (reports, mutes, bans). Give it to student moderators without making them op.
+    default: op
   ynov.campus.admin:
     description: Manage campuses and edit the lobby.
     default: op
