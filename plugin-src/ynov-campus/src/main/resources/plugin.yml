@@ -7,7 +7,11 @@ description: Campus selection in the lobby and campus spawn zones in the shared 
 commands:
   campus:
     description: Open the campus menu (lobby) or manage campuses (admin).
-    usage: /campus [setspawn <id> | set <player> <id> | verify <player> | unverify <player> | reload]
+    usage: /campus [setspawn <id> | set <player> <id> | verify <player> | unverify <player> | points <id> <n> [reason] | board | reload]
+  classement:
+    description: Show the campus ranking of the season, or the best players of one campus.
+    usage: /classement [campus-id]
+    aliases: [ranking, top]
   verify:
     description: Prove you are a Ynov student with your school e-mail (lobby).
     usage: /verify <prenom.nom@ynov.com> then /verify <code>
