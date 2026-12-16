@@ -278,6 +278,21 @@ final class CampusStore implements AutoCloseable {
         return out;
     }
 
+    /** Best players of the season, all campuses together (only for the public page when names are enabled). */
+    List<StatsJson.PlayerRow> topPlayersAll(String season, int limit) throws SQLException {
+        List<StatsJson.PlayerRow> out = new ArrayList<>();
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT name, campus, points "
+                + "FROM campus_points WHERE season = ? AND uuid <> ? ORDER BY points DESC LIMIT ?")) {
+            ps.setString(1, season);
+            ps.setString(2, EVENT.toString());
+            ps.setInt(3, limit);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) out.add(new StatsJson.PlayerRow(rs.getString(1), rs.getString(2), rs.getLong(3)));
+            }
+        }
+        return out;
+    }
+
     long playerPoints(String season, UUID uuid) throws SQLException {
         try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
                 "SELECT COALESCE(SUM(points), 0) FROM campus_points WHERE season = ? AND uuid = ?")) {

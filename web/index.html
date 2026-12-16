@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Serveur Minecraft Ynov · Classement des campus</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <p class="kicker">Serveur Minecraft inter-campus</p>
+    <h1>Classement des campus Ynov</h1>
+    <p class="meta"><span id="season">Saison</span> · <span id="updated">chargement…</span></p>
+  </header>
+
+  <main>
+    <section id="event-section" hidden>
+      <h2>Événement en cours</h2>
+      <p class="event-title"><strong id="event-title"></strong> <span id="event-goal"></span></p>
+      <p class="meta">Fin : <span id="event-end"></span></p>
+      <ol id="event-standings" class="bars"></ol>
+    </section>
+
+    <section>
+      <h2>Classement général</h2>
+      <ol id="ranking" class="bars"></ol>
+    </section>
+
+    <section id="players-section" hidden>
+      <h2>Meilleurs joueurs</h2>
+      <ol id="players" class="players"></ol>
+    </section>
+
+    <p id="error" class="error" hidden>Les statistiques ne sont pas disponibles pour le moment.</p>
+  </main>
+
+  <footer>
+    <p>Mis à jour toutes les 5 minutes. Données par campus uniquement.</p>
+  </footer>
+</body>
+</html>

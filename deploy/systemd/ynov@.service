@@ -29,10 +29,11 @@ TimeoutStopSec=180
 SuccessExitStatus=0 143
 LimitNOFILE=65536
 # Sandbox: the process can write only to the project folder, cannot gain privileges, load kernel modules or
-# change system settings. A compromised plugin stays inside @ROOT@.
+# change system settings. A compromised plugin stays inside @ROOT@ (and the stats folder of the public page, when
+# deploy/install-web.sh created it; the leading - means "skip if it does not exist").
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=@ROOT@
+ReadWritePaths=@ROOT@ -/var/lib/ynov-web
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

@@ -64,6 +64,8 @@ Pas à pas détaillé : `docs/rapports/08-lancement-vps.md`. En résumé :
 5. `sudo -u minecraft python3 -I scripts/preflight.py` doit afficher `ok`.
 6. Sauvegardes : timer systemd `ynov-backup.timer` (5 h 30). Copier aussi les archives hors du VPS.
 7. Activer l'anti-DDoS OVH (inclus) et, si possible, le profil de filtrage « Minecraft » du pare-feu réseau OVH.
+8. Facultatif, page de stats publique : `sudo bash deploy/install-web.sh <domaine>` ouvre aussi les ports 80 et 443
+   (Caddy, fichiers statiques seulement, aucun accès au jeu ni à la base). Voir `docs/rapports/13-page-stats-publique.md`.
 
 `scripts/servers.sh` reste l'outil du Mac. Sur le VPS, ce sont les services systemd (`ynov.target`).
 
