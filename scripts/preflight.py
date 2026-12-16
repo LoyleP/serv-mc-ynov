@@ -18,6 +18,7 @@ if len(sys.argv) == 3 and sys.argv[1] == "--root":
 BACKENDS = ("lobby", "survival")
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1", "[::1]")
 MIN_SECRET = 32
+EXPECTED_PLAYERS = 200
 
 production = (ROOT / ".run" / "production").exists() or os.environ.get("YNOV_ENV", "").lower() == "production"
 test = (ROOT / ".run" / "testmode").exists()
@@ -32,6 +33,24 @@ def warn(msg, prod_error=False):
     (errors if prod_error and production else warnings).append(msg)
 
 
+def private_file(path):
+    """Secrets must not be readable by other users of the machine (Linux/macOS only)."""
+    if os.name == "nt" or not path.is_file():
+        return
+    if path.stat().st_mode & 0o077:
+        warn(f"{path.relative_to(ROOT)} is readable by other users: chmod 600 {path.relative_to(ROOT)}",
+             prod_error=True)
+
+
+def plugin_value(text, section, key):
+    """Value of "  key:" inside a top-level "section:" block of a simple YAML file, or None."""
+    m = re.search(rf"(?m)^{section}:\n((?:[ #].*\n|\n)*)", text)
+    if not m:
+        return None
+    v = re.search(rf"(?m)^  {key}: *(.*?) *(#.*)?$", m.group(1))
+    return v.group(1).strip("\"'") if v else None
+
+
 def properties(path):
     out = {}
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -41,6 +60,10 @@ def properties(path):
             out[k.strip()] = v.strip()
     return out
 
+
+if production and hasattr(os, "geteuid") and os.geteuid() == 0:
+    fail("running as root: start the servers as the dedicated user (sudo -u minecraft ...), so a hacked plugin "
+         "cannot take over the whole machine")
 
 if test and production:
     fail("test mode (.run/testmode) is ON on a production server: anyone could join without a Mojang account. "
@@ -59,7 +82,10 @@ else:
         warn("velocity.toml: force-key-authentication should be true (signed chat, blocks some spoofing)")
     if str(v.get("player-info-forwarding-mode", "")).lower() != "modern":
         fail('velocity.toml: player-info-forwarding-mode must be "modern" (the only one that cannot be forged)')
+    if v.get("show-max-players", 500) < EXPECTED_PLAYERS:
+        warn(f"velocity.toml: show-max-players below {EXPECTED_PLAYERS}")
     secret_file = ROOT / "velocity" / v.get("forwarding-secret-file", "forwarding.secret")
+    private_file(secret_file)
     if not secret_file.is_file():
         fail(f"missing forwarding secret {secret_file}")
     else:
@@ -106,6 +132,29 @@ for server in BACKENDS:
                  "the firewall")
     if p.get("enable-query") == "true":
         warn(f"{server}/server.properties: enable-query is on")
+    if p.get("enable-command-block") == "true":
+        warn(f"{server}/server.properties: command blocks are on; anyone given one can run any command")
+    if int(p.get("max-players", "20") or 20) < EXPECTED_PLAYERS:
+        warn(f"{server}/server.properties: max-players below {EXPECTED_PLAYERS}")
+    if server == "survival" and (int(p.get("view-distance", "10") or 10) > 10
+                                 or int(p.get("simulation-distance", "10") or 10) > 8):
+        warn("survival/server.properties: view-distance above 10 or simulation-distance above 8 will lag with "
+             f"{EXPECTED_PLAYERS} players (lag is an outage too)")
+    private_file(props_path)
+
+    plugin_cfg_path = ROOT / server / "plugins" / "YnovCampus" / "config.yml"
+    if plugin_cfg_path.is_file():
+        private_file(plugin_cfg_path)
+        text = plugin_cfg_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        if plugin_value(text, "database", "password"):
+            warn(f"{server}/plugins/YnovCampus/config.yml: database password written in the file; leave it empty "
+                 "and set YNOV_CAMPUS_DB_PASSWORD instead", prod_error=True)
+        if re.search(r"(?m)^    password: *[\"']?[^\"'#\s]", text):
+            warn(f"{server}/plugins/YnovCampus/config.yml: SMTP password written in the file; leave it empty and "
+                 "set YNOV_SMTP_PASSWORD instead", prod_error=True)
+        url = plugin_value(text, "database", "url") or ""
+        if production and url.startswith("jdbc:sqlite"):
+            warn(f"{server}: SQLite database in production; use MariaDB (see config.yml)")
 
     paper = ROOT / server / "config" / "paper-global.yml"
     if not paper.is_file():

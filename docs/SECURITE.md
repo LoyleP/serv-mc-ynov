@@ -29,7 +29,11 @@ joueur ──(Internet, port 25565)──▶ Velocity ──(127.0.0.1, modern f
 | RCON coupé, ou mot de passe de 20+ caractères | RCON donne la console admin |
 | En production : mode test interdit, `server-ip=127.0.0.1`, backends locaux dans `velocity.toml` | Personne ne contourne Velocity |
 
-Il prévient aussi (sans bloquer) pour `force-key-authentication`, `login-ratelimit` et les ports *query*.
+Il prévient aussi (sans bloquer) pour `force-key-authentication`, `login-ratelimit`, les ports *query*, les
+blocs de commande, une capacité sous 200 joueurs et une distance de vue qui ferait ramer le survival.
+
+En production, il refuse en plus : les serveurs lancés en root, les fichiers secrets lisibles par d'autres
+utilisateurs de la machine, et un mot de passe (base ou mail) écrit en clair dans `config.yml`.
 
 La **production** est signalée par le fichier `.run/production` (créé par `deploy/harden-vps.sh`) ou par la
 variable `YNOV_ENV=production`. Sur une machine de production, `test-bot/testmode.py on` est refusé.
@@ -54,7 +58,9 @@ Lancer la vérification à la main : `python3 -I scripts/preflight.py` (Python 3
 4. Générer le secret Velocity : `openssl rand -base64 48 | tr -d '\n' > velocity/forwarding.secret`, puis le
    recopier dans `proxies.velocity.secret` des deux `paper-global.yml`.
 5. `sudo -u minecraft python3 -I scripts/preflight.py` doit afficher `ok`.
-6. Activer l'anti-DDoS OVH (inclus) et, si possible, le profil de filtrage « Minecraft » du pare-feu réseau OVH.
+6. Sauvegardes : `crontab -e` (utilisateur `minecraft`), ligne
+   `30 5 * * * /opt/ynov/serv-mc-ynov/deploy/backup.sh`. Copier aussi les archives hors du VPS.
+7. Activer l'anti-DDoS OVH (inclus) et, si possible, le profil de filtrage « Minecraft » du pare-feu réseau OVH.
 
 `scripts/servers.sh` est écrit pour macOS (JDK dans `tools/jdk/Contents/Home`, MariaDB Homebrew) : il faudra
 l'adapter à Linux, idéalement avec un service systemd par serveur.
