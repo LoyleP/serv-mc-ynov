@@ -13,6 +13,7 @@ Un rapport court par feature : ce qui a changé, pourquoi, et ce que tu dois fai
 | 7 | [Exploitation : contrôles et sauvegardes](07-exploitation-sauvegardes.md) | `feature/ops-hardening` |
 | 8 | [Lancement sur le VPS OVHcloud](08-lancement-vps.md) | `feature/linux-deploy` |
 | 9 | [Signalements et modération](09-moderation.md) | `feature/moderation` |
+| 10 | [/hub et /visit](10-hub-visites.md) | `feature/hub-visit` |
 
 ## Lancer le serveur en local (sur ton Mac)
 

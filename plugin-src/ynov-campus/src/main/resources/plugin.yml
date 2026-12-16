@@ -41,6 +41,13 @@ commands:
     usage: /sanctions <player>
     aliases: [historique]
     permission: ynov.mod
+  hub:
+    description: Go back to your campus island (survival).
+    usage: /hub
+  visit:
+    description: Visit the island of another campus (survival).
+    usage: /visit <campus-id>
+    aliases: [visiter]
   classement:
     description: Show the campus ranking of the season, or the best players of one campus.
     usage: /classement [campus-id]
