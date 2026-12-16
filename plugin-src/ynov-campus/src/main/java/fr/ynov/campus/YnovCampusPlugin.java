@@ -88,7 +88,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private String season;
     private boolean rankByAverage;
     private PointsLedger ledger;
-    /** Survival: campus of each online player, so points need no database query. */
+    /** Campus of each online player, so points and chat tags need no database query. */
     private final Map<UUID, String> campusOf = new ConcurrentHashMap<>();
     /** Survival: position at the last playtime check, to skip AFK players. */
     private final Map<UUID, Location> lastPos = new HashMap<>();
@@ -115,6 +115,19 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         }
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new Protection(this), this);
+        try {
+            Moderation moderation = new Moderation(this, new ModerationStore(this::store));
+            getServer().getPluginManager().registerEvents(moderation, this);
+            for (String c : List.of("report", "reports", "mute", "unmute", "tempban", "ban", "unban", "sanctions")) {
+                getCommand(c).setExecutor(moderation);
+            }
+            moderation.start();
+        } catch (SQLException e) {
+            // Without it, bans would not be enforced: refuse to run rather than run unprotected.
+            getLogger().severe("Cannot create the moderation tables: " + e.getMessage());
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
         if (lobbyMode) {
             Bukkit.getScheduler().runTaskTimer(this, this::refreshBoard, 100L, 1200L);
@@ -227,17 +240,37 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     // ---------------------------------------------------------------- helpers
 
-    private Component msg(String key) {
+    CampusStore store() {
+        return store;
+    }
+
+    boolean lobbyMode() {
+        return lobbyMode;
+    }
+
+    List<Campus> campuses() {
+        return campuses;
+    }
+
+    /** Campus id of an online player on this server, or null (no campus yet, or not loaded). */
+    String campusOf(UUID player) {
+        return campusOf.get(player);
+    }
+
+    Component msg(String key) {
         return MM.deserialize(getConfig().getString("messages." + key, key));
     }
 
-    private Component msg(String key, Campus campus) {
+    Component msg(String key, Campus campus) {
         return MM.deserialize(getConfig().getString("messages." + key, key).replace("{campus}", campus.name()));
     }
 
-    private Component msg(String key, String... pairs) {
+    /** Message from config with {placeholders}. Values are escaped: player text cannot inject colours or links. */
+    Component msg(String key, String... pairs) {
         String text = getConfig().getString("messages." + key, key);
-        for (int i = 0; i + 1 < pairs.length; i += 2) text = text.replace("{" + pairs[i] + "}", pairs[i + 1]);
+        for (int i = 0; i + 1 < pairs.length; i += 2) {
+            text = text.replace("{" + pairs[i] + "}", MM.escapeTags(pairs[i + 1]));
+        }
         return MM.deserialize(text);
     }
 
@@ -252,7 +285,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 getConfig().getStringList("verification.allowed-domains"))));
     }
 
-    private Campus campus(String id) {
+    Campus campus(String id) {
         for (Campus c : campuses) {
             if (c.id().equalsIgnoreCase(id)) return c;
         }
@@ -260,7 +293,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     }
 
     /** True when the player acted less than ACTION_COOLDOWN_MS ago (anti-spam: each action hits the database). */
-    private boolean throttled(Player player) {
+    boolean throttled(Player player) {
         long now = System.currentTimeMillis();
         Long last = lastAction.put(player.getUniqueId(), now);
         if (last != null && now - last < ACTION_COOLDOWN_MS) {
@@ -271,19 +304,19 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     }
 
     /** Admin actions go to the console log, so changes to campuses and spawns can be traced. */
-    private void audit(CommandSender sender, String action) {
+    void audit(CommandSender sender, String action) {
         getLogger().info("[audit] " + sender.getName() + " " + action);
     }
 
-    private void async(Runnable task) {
+    void async(Runnable task) {
         Bukkit.getScheduler().runTaskAsynchronously(this, task);
     }
 
-    private void sync(Runnable task) {
+    void sync(Runnable task) {
         Bukkit.getScheduler().runTask(this, task);
     }
 
-    private void connect(Player player, String server) {
+    void connect(Player player, String server) {
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             DataOutputStream out = new DataOutputStream(bytes);
@@ -342,7 +375,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             }
             sync(() -> {
                 if (!player.isOnline()) return;
-                if (!lobbyMode && entry != null && campus(entry.campus()) != null) {
+                if (entry != null && campus(entry.campus()) != null) {
                     campusOf.put(uuid, entry.campus());
                 }
                 if (lobbyMode) lobbyJoin(player, entry);
@@ -559,7 +592,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     }
 
     /** Unverified players cannot chat: anyone with a Minecraft account can reach the lobby, so no spam or abuse. */
-    @EventHandler
+    @EventHandler(ignoreCancelled = true) // a muted player's message is already cancelled by Moderation
     public void onChat(AsyncChatEvent event) {
         Player player = event.getPlayer();
         if (lobbyMode && needsVerification(player)) {
@@ -667,6 +700,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                     return;
                 }
                 store.setCampus(uuid, player.getName(), chosen.id(), false);
+                campusOf.put(uuid, chosen.id());
                 sync(() -> {
                     player.closeInventory();
                     player.sendMessage(msg("chosen", chosen));
@@ -771,7 +805,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private CompletableFuture<Location> spawnFor(Campus campus) {
+    CompletableFuture<Location> spawnFor(Campus campus) {
         World world = Bukkit.getWorld(getConfig().getString("spawn-world", "world"));
         if (world == null) {
             getLogger().warning("spawn-world not found");
@@ -983,7 +1017,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 async(() -> {
                     try {
                         store.setCampus(target.getUniqueId(), target.getName(), c.id(), true);
-                        if (!lobbyMode) campusOf.put(target.getUniqueId(), c.id());
+                        campusOf.put(target.getUniqueId(), c.id());
                         audit(sender, "moved " + target.getName() + " (" + target.getUniqueId() + ") to " + c.id());
                         sync(() -> sender.sendMessage(target.getName() + " is now in " + c.name()
                                 + ". They respawn in the zone on next survival join."));

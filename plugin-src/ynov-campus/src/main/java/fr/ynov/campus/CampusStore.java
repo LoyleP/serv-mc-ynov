@@ -87,6 +87,31 @@ final class CampusStore implements AutoCloseable {
         pool.close();
     }
 
+    /** For the other stores (moderation, events), which share this pool. */
+    Connection connection() throws SQLException {
+        return open();
+    }
+
+    boolean isSqlite() {
+        return url.startsWith(SQLITE);
+    }
+
+    /** UUID of a known player by name (case ignored), from the campus or verification tables; null if unknown. */
+    UUID findUuid(String name) throws SQLException {
+        try (Connection c = open()) {
+            for (String table : new String[] {"campus_players", "campus_verified"}) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "SELECT uuid FROM " + table + " WHERE LOWER(name) = LOWER(?)")) {
+                    ps.setString(1, name);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) return UUID.fromString(rs.getString(1));
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     private Connection connect() throws SQLException {
         Connection c = user == null || user.isEmpty()
                 ? DriverManager.getConnection(url)
