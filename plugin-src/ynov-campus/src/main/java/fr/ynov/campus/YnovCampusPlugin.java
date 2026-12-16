@@ -96,6 +96,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private TextDisplay board;
     private ChatGuard chatGuard;
     private CampusChat campusChat;
+    private CampusEvents events;
 
     private static final class Menu implements InventoryHolder {
         private Inventory inventory;
@@ -130,8 +131,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             campusChat = new CampusChat(this);
             getServer().getPluginManager().registerEvents(campusChat, this);
             getCommand("cc").setExecutor(campusChat);
+            events = new CampusEvents(this, new EventStore(this::store));
+            getServer().getPluginManager().registerEvents(events, this);
+            getCommand("event").setExecutor(events);
+            events.start();
         } catch (SQLException e) {
-            // Without it, bans would not be enforced: refuse to run rather than run unprotected.
+            // Without these tables, bans would not be enforced: refuse to run rather than run unprotected.
             getLogger().severe("Cannot create the moderation tables: " + e.getMessage());
             getServer().getPluginManager().disablePlugin(this);
             return;
@@ -149,6 +154,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     public void onDisable() {
         if (board != null) board.remove();
         if (ledger != null && store != null) flushPoints();
+        if (events != null && store != null) events.stop();
         if (store != null) store.close();
     }
 
@@ -258,6 +264,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     CampusStore store() {
         return store;
+    }
+
+    String season() {
+        return season;
     }
 
     boolean lobbyMode() {
