@@ -21,6 +21,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
@@ -93,6 +94,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Location> lastPos = new HashMap<>();
     /** Lobby: the floating ranking (a text display, not saved with the world). */
     private TextDisplay board;
+    private ChatGuard chatGuard;
 
     private static final class Menu implements InventoryHolder {
         private Inventory inventory;
@@ -158,6 +160,14 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         }
         loadVerification();
         loadLeaderboard();
+        String a = "anti-abuse.chat.";
+        chatGuard = new ChatGuard(new ChatGuard.Settings(
+                getConfig().getInt(a + "max-messages", 5),
+                getConfig().getLong(a + "window-seconds", 10) * 1000L,
+                getConfig().getLong(a + "mute-seconds", 30) * 1000L,
+                getConfig().getInt(a + "max-repeats", 2),
+                getConfig().getLong(a + "repeat-window-seconds", 30) * 1000L),
+                System::currentTimeMillis);
         getLogger().info("Mode " + (lobbyMode ? "lobby" : "survival") + ", " + campuses.size() + " campuses"
                 + ", student verification " + (verifyEnabled ? "ON" : "off") + ".");
         return true;
@@ -346,6 +356,16 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             Bukkit.getScheduler().runTaskLater(this, () -> {
                 if (player.isOnline()) promptVerification(player);
             }, 20L);
+            // Anyone with a Minecraft account can enter the lobby: an unverified player must not hold a slot forever.
+            long minutes = getConfig().getLong("verification.kick-unverified-after-minutes", 10);
+            if (minutes > 0) {
+                Bukkit.getScheduler().runTaskLater(this, () -> {
+                    if (player.isOnline() && needsVerification(player)) {
+                        getLogger().info("Kicked " + player.getName() + ": not verified after " + minutes + " min");
+                        player.kick(msg("verify-timeout"));
+                    }
+                }, minutes * 1200L);
+            }
             return;
         }
         Campus chosen = entry == null ? null : campus(entry.campus());
@@ -363,13 +383,13 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (player.hasPermission(BYPASS)) return;
         if (needsVerification(player)) {
             player.sendMessage(msg("verify-required"));
-            connect(player, getConfig().getString("lobby-server", "lobby"));
+            sendBackOrKick(player);
             return;
         }
         Campus chosen = entry == null ? null : campus(entry.campus());
         if (chosen == null) {
             player.sendMessage(msg("no-campus"));
-            connect(player, getConfig().getString("lobby-server", "lobby"));
+            sendBackOrKick(player);
             return;
         }
         if (entry.spawned()) return;
@@ -397,6 +417,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         lastAction.remove(event.getPlayer().getUniqueId());
         verified.remove(event.getPlayer().getUniqueId());
         campusOf.remove(event.getPlayer().getUniqueId());
+        chatGuard.forget(event.getPlayer().getUniqueId());
         lastPos.remove(event.getPlayer().getUniqueId());
     }
 
@@ -540,10 +561,43 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     /** Unverified players cannot chat: anyone with a Minecraft account can reach the lobby, so no spam or abuse. */
     @EventHandler
     public void onChat(AsyncChatEvent event) {
-        if (lobbyMode && needsVerification(event.getPlayer())) {
+        Player player = event.getPlayer();
+        if (lobbyMode && needsVerification(player)) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage(msg("verify-chat"));
+            player.sendMessage(msg("verify-chat"));
+            return;
         }
+        if (player.hasPermission(ADMIN)) return;
+        String text = PlainTextComponentSerializer.plainText().serialize(event.message());
+        switch (chatGuard.check(player.getUniqueId(), text)) {
+            case OK -> { }
+            case TOO_FAST -> {
+                event.setCancelled(true);
+                getLogger().info(player.getName() + " muted for chat flooding");
+                player.sendMessage(msg("chat-muted", "seconds",
+                        String.valueOf(chatGuard.mutedSecondsLeft(player.getUniqueId()))));
+            }
+            case MUTED -> {
+                event.setCancelled(true);
+                player.sendMessage(msg("chat-muted", "seconds",
+                        String.valueOf(chatGuard.mutedSecondsLeft(player.getUniqueId()))));
+            }
+            case REPEATED -> {
+                event.setCancelled(true);
+                player.sendMessage(msg("chat-repeated"));
+            }
+        }
+    }
+
+    /**
+     * Sends a player who may not be in survival back to the lobby. Fails closed: if they are still here a few seconds
+     * later (lobby down, proxy message lost), they are kicked rather than left playing.
+     */
+    private void sendBackOrKick(Player player) {
+        connect(player, getConfig().getString("lobby-server", "lobby"));
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (player.isOnline()) player.kick(msg("sent-back-failed"));
+        }, 100L);
     }
 
     @EventHandler
