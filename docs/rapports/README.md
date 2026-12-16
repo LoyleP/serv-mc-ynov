@@ -2,6 +2,8 @@
 
 Un rapport court par feature : ce qui a changé, pourquoi, et ce que tu dois faire.
 
+Pressé ? [Résumé des rapports 9 à 14](RESUME-09-a-14.md) (modération, voyages, chat, événements, page de stats, Discord).
+
 | # | Feature | Branche |
 |---|---|---|
 | 1 | [Sécurité du plugin](01-securite-plugin.md) | `feature/plugin-security` |
