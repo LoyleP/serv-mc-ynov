@@ -111,6 +111,14 @@ events:
     daily-cap: 40
     rewards: [500, 300, 150]
 
+# Public stats page (survival server only): writes stats.json for the web page installed by deploy/install-web.sh.
+# Campus-level data only, unless include-player-names is true (tell the players first: names become public).
+stats-page:
+  enabled: false
+  directory: /var/lib/ynov-web
+  every-seconds: 300
+  include-player-names: false
+
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).

@@ -135,6 +135,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             getServer().getPluginManager().registerEvents(events, this);
             getCommand("event").setExecutor(events);
             events.start();
+            new StatsPage(this, events).start();
         } catch (SQLException e) {
             // Without these tables, bans would not be enforced: refuse to run rather than run unprotected.
             getLogger().severe("Cannot create the moderation tables: " + e.getMessage());

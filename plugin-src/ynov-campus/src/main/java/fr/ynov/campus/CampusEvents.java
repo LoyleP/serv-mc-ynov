@@ -184,7 +184,16 @@ final class CampusEvents implements Listener, CommandExecutor {
                 .format(Instant.ofEpochMilli(ms).atZone(zone));
     }
 
-    private String goal(EventRules.Def d) {
+    /** The event running now, or null. */
+    EventRules.Def current() {
+        return EventRules.active(defs, System.currentTimeMillis());
+    }
+
+    EventStore store() {
+        return store;
+    }
+
+    String goal(EventRules.Def d) {
         String what = d.targets().stream().map(t -> t.toLowerCase(Locale.ROOT).replace('_', ' '))
                 .sorted().collect(Collectors.joining(", "));
         return switch (d.type()) {
