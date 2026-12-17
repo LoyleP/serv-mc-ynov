@@ -28,8 +28,13 @@ final class CampusChat implements Listener, CommandExecutor {
 
     private final YnovCampusPlugin plugin;
     private final Set<UUID> campusMode = ConcurrentHashMap.newKeySet();
-    /** Players whose next chat message comes from /cc <message> and goes to their campus only. */
-    private final Set<UUID> once = ConcurrentHashMap.newKeySet();
+    private record OneShot(String text, long until) {}
+
+    /**
+     * Messages sent with /cc <message>, to go to the campus only. Bound to the exact text and valid 5 s, so it
+     * stays right even if the chat event runs later or on another thread, and can never catch another message.
+     */
+    private final java.util.Map<UUID, OneShot> once = new ConcurrentHashMap<>();
 
     CampusChat(YnovCampusPlugin plugin) {
         this.plugin = plugin;
@@ -48,9 +53,13 @@ final class CampusChat implements Listener, CommandExecutor {
             player.sendMessage(plugin.msg(on ? "cc-on" : "cc-off"));
             return true;
         }
-        once.add(player.getUniqueId());
-        player.chat(String.join(" ", args)); // fires the chat event: same checks as any message
-        once.remove(player.getUniqueId());
+        String text = String.join(" ", args).trim();
+        if (text.startsWith("/")) { // player.chat would run it as a command
+            player.sendMessage(plugin.msg("cc-no-command"));
+            return true;
+        }
+        once.put(player.getUniqueId(), new OneShot(text, System.currentTimeMillis() + 5000));
+        player.chat(text); // fires the chat event: same checks (mute, flood, verification) as any message
         return true;
     }
 
@@ -67,7 +76,11 @@ final class CampusChat implements Listener, CommandExecutor {
     void apply(AsyncChatEvent event) {
         Player sender = event.getPlayer();
         Campus campus = campusOf(sender);
-        boolean viaCommand = once.remove(sender.getUniqueId()); // consumed here: one /cc = one message
+        OneShot shot = once.get(sender.getUniqueId());
+        String typed = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(event.message()).trim();
+        boolean viaCommand = shot != null && shot.until() >= System.currentTimeMillis() && shot.text().equals(typed)
+                && once.remove(sender.getUniqueId(), shot); // consumed here: one /cc = one message
         boolean campusOnly = campus != null && (viaCommand || campusMode.contains(sender.getUniqueId()));
         if (campusOnly) {
             boolean spy = plugin.getConfig().getBoolean("campus-chat.moderators-see", true);

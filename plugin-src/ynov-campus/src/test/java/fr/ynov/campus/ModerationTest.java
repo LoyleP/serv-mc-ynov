@@ -48,6 +48,15 @@ public final class ModerationTest {
         reports.undo("carol");
         check("undo frees the cooldown", reports.tryAcquire("carol") == 0);
 
+        // Player text
+        check("control chars removed", PlayerText.clean("a\u0000b\nc\td", 50).equals("a b c d"));
+        check("right-to-left override removed", !PlayerText.clean("abc\u202Efed", 50).contains("\u202E"));
+        check("zero-width space removed", PlayerText.clean("a\u200Bb", 50).equals("a b"));
+        check("spaces collapsed and trimmed", PlayerText.clean("  a    b  ", 50).equals("a b"));
+        check("capped", PlayerText.clean("x".repeat(500), 200).length() == 200);
+        String emoji = "a".repeat(9) + "\uD83D\uDE00";
+        check("cap never splits a character", PlayerText.clean(emoji + "zz", 10).equals(emoji));
+
         System.out.println(failures == 0 ? "ALL PASSED" : failures + " FAILED");
         if (failures > 0) System.exit(1);
     }

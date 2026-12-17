@@ -141,7 +141,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 if (discord != null) getLogger().info("Discord: boss kills and events will be posted");
             }
             events = new CampusEvents(this, new EventStore(this::store));
-            getServer().getPluginManager().registerEvents(events, this);
+            if (!lobbyMode) getServer().getPluginManager().registerEvents(events, this); // nothing to count in the lobby
             getCommand("event").setExecutor(events);
             events.start();
             new StatsPage(this, events).start();

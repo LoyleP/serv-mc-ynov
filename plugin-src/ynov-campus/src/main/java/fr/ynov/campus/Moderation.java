@@ -45,6 +45,8 @@ final class Moderation implements Listener, CommandExecutor {
     private final Set<String> blockedWhenMuted;
     /** Mutes in force on the network, refreshed every 30 s and right after a change made here. */
     private final Map<UUID, ModerationStore.Sanction> mutes = new ConcurrentHashMap<>();
+    /** Bans in force, refreshed every 30 s: used at login when the database cannot be reached. */
+    private final Map<UUID, ModerationStore.Sanction> bans = new ConcurrentHashMap<>();
 
     Moderation(YnovCampusPlugin plugin, ModerationStore store) {
         this.plugin = plugin;
@@ -65,13 +67,12 @@ final class Moderation implements Listener, CommandExecutor {
 
     private void refresh() {
         try {
-            Map<UUID, ModerationStore.Sanction> fresh = new java.util.HashMap<>();
-            for (ModerationStore.Sanction s : store.allActive(ModerationStore.MUTE)) fresh.putIfAbsent(s.uuid(), s);
-            mutes.keySet().retainAll(fresh.keySet());
-            mutes.putAll(fresh);
-            List<ModerationStore.Sanction> bans = store.allActive(ModerationStore.BAN);
+            long started = System.currentTimeMillis();
+            replace(mutes, store.allActive(ModerationStore.MUTE), started);
+            List<ModerationStore.Sanction> active = store.allActive(ModerationStore.BAN);
+            replace(bans, active, started);
             plugin.sync(() -> {
-                for (ModerationStore.Sanction b : bans) {
+                for (ModerationStore.Sanction b : active) {
                     Player p = Bukkit.getPlayer(b.uuid());
                     if (p != null) p.kick(banScreen(b));
                 }
@@ -79,6 +80,18 @@ final class Moderation implements Listener, CommandExecutor {
         } catch (SQLException e) {
             plugin.getLogger().warning("Moderation refresh failed: " + e.getMessage());
         }
+    }
+
+    /**
+     * Replaces a cache with what the database holds, but keeps sanctions added here while the query ran (it may
+     * not have seen them): otherwise a fresh mute could be forgotten for 30 s.
+     */
+    private static void replace(Map<UUID, ModerationStore.Sanction> cache, List<ModerationStore.Sanction> fresh,
+                                long started) {
+        Map<UUID, ModerationStore.Sanction> next = new java.util.HashMap<>();
+        for (ModerationStore.Sanction s : fresh) next.putIfAbsent(s.uuid(), s);
+        cache.entrySet().removeIf(e -> !next.containsKey(e.getKey()) && e.getValue().createdAt() < started - 1000);
+        cache.putAll(next);
     }
 
     private Component banScreen(ModerationStore.Sanction b) {
@@ -92,9 +105,14 @@ final class Moderation implements Listener, CommandExecutor {
             ModerationStore.Sanction ban = store.active(event.getUniqueId(), ModerationStore.BAN);
             if (ban != null) event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, banScreen(ban));
         } catch (SQLException e) {
-            // Database down: the player is let in (the 30 s refresh kicks them once it is back) rather than
-            // locking the whole server out because of a database hiccup.
-            plugin.getLogger().warning("Ban check failed for " + event.getName() + ": " + e.getMessage());
+            // Database down: the bans known 30 s ago still apply; everybody else is let in rather than locking the
+            // whole server out because of a database hiccup.
+            plugin.getLogger().warning("Ban check failed for " + event.getName() + ", using the cached bans: "
+                    + e.getMessage());
+            ModerationStore.Sanction ban = bans.get(event.getUniqueId());
+            if (ban != null && ban.activeAt(System.currentTimeMillis())) {
+                event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, banScreen(ban));
+            }
         }
     }
 
@@ -170,10 +188,8 @@ final class Moderation implements Listener, CommandExecutor {
         return true;
     }
 
-    /** Free text typed by a player: control characters removed, spaces collapsed, length capped. */
     static String clean(String text, int max) {
-        String t = text.replaceAll("\\p{Cntrl}", " ").replaceAll("\\s+", " ").trim();
-        return t.length() > max ? t.substring(0, max) : t;
+        return PlayerText.clean(text, max);
     }
 
     private void report(CommandSender sender, String[] args) {
@@ -317,13 +333,17 @@ final class Moderation implements Listener, CommandExecutor {
                     plugin.sync(() -> sender.sendMessage(plugin.msg("mod-unknown-player", "player", args[0])));
                     return;
                 }
-                if (t.online() != null && t.online().hasPermission(MOD) && !sender.hasPermission("ynov.campus.admin")) {
+                // Moderators and ops are protected from other moderators, even offline (ops are known offline;
+                // the ynov.mod permission only when the player is online).
+                boolean protectedTarget = (t.online() != null && t.online().hasPermission(MOD))
+                        || Bukkit.getOfflinePlayer(t.uuid()).isOp();
+                if (protectedTarget && !sender.hasPermission("ynov.campus.admin")) {
                     plugin.sync(() -> sender.sendMessage(plugin.msg("mod-protected")));
                     return;
                 }
                 store.addSanction(t.uuid(), t.name(), type, reason, sender.getName(), expiresAt);
                 ModerationStore.Sanction s = store.active(t.uuid(), type);
-                if (type.equals(ModerationStore.MUTE) && s != null) mutes.put(t.uuid(), s);
+                if (s != null) (type.equals(ModerationStore.MUTE) ? mutes : bans).put(t.uuid(), s);
                 plugin.audit(sender, type + " " + t.name() + " (" + t.uuid() + ") " + Durations.human(duration)
                         + ": " + reason);
                 String until = Durations.until(expiresAt, ZONE);
@@ -352,7 +372,7 @@ final class Moderation implements Listener, CommandExecutor {
                 Target t = resolve(args[0]);
                 int n = t == null ? 0 : store.revoke(t.uuid(), type, sender.getName());
                 if (n > 0) {
-                    if (type.equals(ModerationStore.MUTE)) mutes.remove(t.uuid());
+                    (type.equals(ModerationStore.MUTE) ? mutes : bans).remove(t.uuid());
                     plugin.audit(sender, "lifted " + type + " of " + t.name() + " (" + t.uuid() + ")");
                 }
                 plugin.sync(() -> sender.sendMessage(plugin.msg(n > 0 ? "mod-lifted" : "mod-nothing-to-lift",

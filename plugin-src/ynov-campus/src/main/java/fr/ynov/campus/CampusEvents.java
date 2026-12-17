@@ -246,14 +246,22 @@ final class CampusEvents implements Listener, CommandExecutor {
         return false;
     }
 
-    @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
+    /**
+     * HIGH, not MONITOR: when the chunk already remembers the maximum of placed blocks, the placement is refused,
+     * otherwise the extra blocks would not be remembered and would count when mined again.
+     */
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.HIGH)
     public void onPlace(BlockPlaceEvent event) {
         Block b = event.getBlockPlaced();
         if (!watchedBlocks.contains(b.getType())) return;
         Chunk chunk = b.getChunk();
         PersistentDataContainer pdc = chunk.getPersistentDataContainer();
         long[] placed = pdc.getOrDefault(placedKey, PersistentDataType.LONG_ARRAY, new long[0]);
-        if (placed.length >= MAX_PLACED_PER_CHUNK) return;
+        if (placed.length >= MAX_PLACED_PER_CHUNK) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(plugin.msg("event-chunk-full"));
+            return;
+        }
         long[] more = Arrays.copyOf(placed, placed.length + 1);
         more[placed.length] = pack(b);
         pdc.set(placedKey, PersistentDataType.LONG_ARRAY, more);

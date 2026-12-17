@@ -10,6 +10,7 @@ javac --release 17 -encoding UTF-8 -d "$out" \
   src/main/java/fr/ynov/campus/ChatGuard.java src/main/java/fr/ynov/campus/Durations.java \
   src/main/java/fr/ynov/campus/RateLimiter.java src/main/java/fr/ynov/campus/EventRules.java \
   src/main/java/fr/ynov/campus/StatsJson.java src/main/java/fr/ynov/campus/DiscordWebhook.java \
+  src/main/java/fr/ynov/campus/PlayerText.java \
   src/test/java/fr/ynov/campus/*.java
 java -cp "$out" fr.ynov.campus.VerificationTest
 java -cp "$out" fr.ynov.campus.LeaderboardTest
