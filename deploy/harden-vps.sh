@@ -32,6 +32,26 @@ ufw allow "$MC_PORT"/tcp comment "minecraft (velocity)"
 ufw --force enable
 ufw status verbose
 
+echo "== kernel network protections (connection floods)"
+# OVH's anti-DDoS filters big attacks before they reach the VPS; these settings handle what gets through:
+# SYN cookies keep the server answering during a SYN flood, larger queues absorb bursts of 200 players joining,
+# and the rest drops spoofed or redirected packets.
+cat > /etc/sysctl.d/60-ynov-network.conf <<'EOF'
+net.ipv4.tcp_syncookies = 1
+net.ipv4.tcp_max_syn_backlog = 4096
+net.core.somaxconn = 4096
+net.core.netdev_max_backlog = 5000
+net.ipv4.tcp_synack_retries = 2
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.default.rp_filter = 1
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+EOF
+sysctl --system >/dev/null
+
 echo "== fail2ban"
 cat > /etc/fail2ban/jail.d/ynov.local <<EOF
 [sshd]
