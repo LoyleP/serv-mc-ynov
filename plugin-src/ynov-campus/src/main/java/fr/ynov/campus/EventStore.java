@@ -36,7 +36,74 @@ final class EventStore {
                     + "event_id VARCHAR(32) NOT NULL PRIMARY KEY, "
                     + "finished_at BIGINT NOT NULL, "
                     + "summary VARCHAR(1000) NOT NULL)");
+            // Events created in game with /campus event create (the ones in config.yml are not stored).
+            s.execute("CREATE TABLE IF NOT EXISTS event_defs ("
+                    + "event_id VARCHAR(32) NOT NULL PRIMARY KEY, "
+                    + "title VARCHAR(64) NOT NULL, "
+                    + "type VARCHAR(8) NOT NULL, "
+                    + "targets VARCHAR(1400) NOT NULL, "
+                    + "start_at BIGINT NOT NULL, "
+                    + "end_at BIGINT NOT NULL, "
+                    + "daily_cap INT NOT NULL, "
+                    + "rewards VARCHAR(200) NOT NULL, "
+                    + "created_by VARCHAR(16) NOT NULL)");
         }
+    }
+
+    /** Stores an event created in game. Returns false if the id is already used (stored or already finished). */
+    boolean createDef(EventRules.Def d, String by) throws SQLException {
+        try (Connection c = stores.get().connection()) {
+            try (PreparedStatement check = c.prepareStatement("SELECT 1 FROM event_defs WHERE event_id = ? "
+                    + "UNION SELECT 1 FROM event_results WHERE event_id = ?")) {
+                check.setString(1, d.id());
+                check.setString(2, d.id());
+                try (ResultSet rs = check.executeQuery()) {
+                    if (rs.next()) return false;
+                }
+            }
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO event_defs (event_id, title, type, targets, "
+                    + "start_at, end_at, daily_cap, rewards, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                ps.setString(1, d.id());
+                ps.setString(2, d.title());
+                ps.setString(3, d.type().name());
+                ps.setString(4, String.join(",", d.targets()));
+                ps.setLong(5, d.start());
+                ps.setLong(6, d.end());
+                ps.setInt(7, d.dailyCap());
+                ps.setString(8, d.rewards().stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
+                ps.setString(9, by);
+                ps.executeUpdate(); // a concurrent create of the same id fails here on the primary key
+                return true;
+            }
+        }
+    }
+
+    List<EventRules.Def> storedDefs() throws SQLException {
+        List<EventRules.Def> out = new ArrayList<>();
+        try (Connection c = stores.get().connection(); Statement s = c.createStatement();
+             ResultSet rs = s.executeQuery("SELECT event_id, title, type, targets, start_at, end_at, daily_cap, rewards "
+                     + "FROM event_defs ORDER BY start_at")) {
+            while (rs.next()) {
+                String targets = rs.getString(4);
+                String rewards = rs.getString(8);
+                out.add(new EventRules.Def(rs.getString(1), rs.getString(2), EventRules.Type.valueOf(rs.getString(3)),
+                        targets.isEmpty() ? java.util.Set.of() : java.util.Set.of(targets.split(",")),
+                        rs.getLong(5), rs.getLong(6), rs.getInt(7),
+                        rewards.isEmpty() ? List.of() : java.util.Arrays.stream(rewards.split(","))
+                                .map(Integer::valueOf).toList()));
+            }
+        }
+        return out;
+    }
+
+    /** Ids of every event already closed (finished, stopped or cancelled): they never count again. */
+    java.util.Set<String> finishedIds() throws SQLException {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try (Connection c = stores.get().connection(); Statement s = c.createStatement();
+             ResultSet rs = s.executeQuery("SELECT event_id FROM event_results")) {
+            while (rs.next()) out.add(rs.getString(1));
+        }
+        return out;
     }
 
     /** Adds a batch of progress in one transaction: all of it is saved, or nothing (the caller then retries). */

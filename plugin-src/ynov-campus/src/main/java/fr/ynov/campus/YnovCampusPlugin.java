@@ -85,7 +85,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     /** Players online on this server whose student e-mail is verified (filled on join from the database). */
     private final Set<UUID> verified = ConcurrentHashMap.newKeySet();
     private boolean leaderboardOn;
-    private String season;
+    /** Current season: set in game (/campus season set, shared through the database) or else config.yml. */
+    private volatile String season;
+    private static final java.util.regex.Pattern SEASON = java.util.regex.Pattern.compile("[a-z0-9-]{1,32}");
     private boolean rankByAverage;
     private PointsLedger ledger;
     /** Campus of each online player, so points and chat tags need no database query. */
@@ -157,6 +159,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         } else {
             Bukkit.getScheduler().runTaskTimer(this, this::playtimeTick, 1200L, 1200L);
             Bukkit.getScheduler().runTaskTimerAsynchronously(this, this::flushPoints, 600L, 600L);
+            Bukkit.getScheduler().runTaskTimerAsynchronously(this, this::refreshSeason, 1200L, 1200L);
         }
     }
 
@@ -254,6 +257,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         String l = "leaderboard.";
         leaderboardOn = getConfig().getBoolean(l + "enabled", true);
         season = getConfig().getString(l + "season", "saison-1");
+        try {
+            String chosen = store.setting("season"); // one quick query at start: the season must be right at once
+            if (chosen != null) season = chosen;
+        } catch (SQLException e) {
+            getLogger().warning("Season setting not read, using " + season + ": " + e.getMessage());
+        }
         rankByAverage = getConfig().getString(l + "rank-by", "total").equalsIgnoreCase("average");
         Map<PointsLedger.Source, Integer> points = new EnumMap<>(PointsLedger.Source.class);
         Map<PointsLedger.Source, Integer> caps = new EnumMap<>(PointsLedger.Source.class);
@@ -560,6 +569,70 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             ledger.restore(batch);
             getLogger().warning("Cannot save campus points (will retry): " + e.getMessage());
         }
+    }
+
+    /** Follows a season change made on the other server (async, every minute). */
+    private void refreshSeason() {
+        try {
+            String chosen = store.setting("season");
+            if (chosen != null && !chosen.equals(season)) switchSeason(chosen);
+        } catch (SQLException e) {
+            getLogger().warning("Season not refreshed: " + e.getMessage());
+        }
+    }
+
+    /** Points earned so far go to the old season, the next ones to the new one. */
+    private synchronized void switchSeason(String next) {
+        if (ledger != null) flushPoints();
+        String old = season;
+        season = next;
+        getLogger().info("Season changed: " + old + " -> " + next);
+        if (lobbyMode && leaderboardOn) sync(this::refreshBoard);
+    }
+
+    /** /campus season [set <name>]. The caller has checked the admin permission. */
+    private void seasonCommand(CommandSender sender, String[] args) {
+        if (args.length >= 3 && args[1].equalsIgnoreCase("set")) {
+            String next = args[2].toLowerCase(java.util.Locale.ROOT);
+            if (!SEASON.matcher(next).matches()) {
+                sender.sendMessage(msg("season-invalid"));
+                return;
+            }
+            async(() -> {
+                try {
+                    store.setSetting("season", next);
+                    String old = season;
+                    switchSeason(next);
+                    audit(sender, "changed season " + old + " -> " + next);
+                    sync(() -> Bukkit.broadcast(msg("season-changed", "season", next)));
+                } catch (SQLException e) {
+                    getLogger().warning("Season not changed: " + e.getMessage());
+                    sync(() -> sender.sendMessage(msg("error")));
+                }
+            });
+            return;
+        }
+        if (args.length > 1) {
+            sender.sendMessage(msg("season-usage"));
+            return;
+        }
+        async(() -> {
+            try {
+                List<CampusStore.SeasonSummary> all = store.seasons();
+                String current = season;
+                sync(() -> {
+                    sender.sendMessage(msg("season-current", "season", current));
+                    for (CampusStore.SeasonSummary s : all) {
+                        sender.sendMessage(msg("season-line", "season", s.season(), "points", String.valueOf(s.points()),
+                                "players", String.valueOf(s.players())));
+                    }
+                    sender.sendMessage(msg("season-usage"));
+                });
+            } catch (SQLException e) {
+                getLogger().warning("Seasons not listed: " + e.getMessage());
+                sync(() -> sender.sendMessage(msg("error")));
+            }
+        });
     }
 
     /** Ranking lines, best first. Must run off the main thread (database). */
@@ -1107,6 +1180,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                     }
                 });
             }
+            case "event" -> events.admin(sender, args);
+            case "season" -> seasonCommand(sender, args);
             case "board" -> {
                 if (!(sender instanceof Player player) || !lobbyMode) {
                     sender.sendMessage("Run /campus board in game, in the lobby, where the ranking should float.");
@@ -1155,7 +1230,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 });
             }
             default -> sender.sendMessage("Usage: /campus [setspawn <id> | set <player> <id> | verify <player> "
-                    + "| unverify <player> | points <id> <n> [reason] | board | reload]");
+                    + "| unverify <player> | points <id> <n> [reason] | board | event ... | season [set <name>] | reload]");
         }
         return true;
     }

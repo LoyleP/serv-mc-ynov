@@ -17,6 +17,15 @@ public final class EventRulesTest {
         if (!ok) failures++;
     }
 
+    private static boolean refused(Runnable r) {
+        try {
+            r.run();
+            return false;
+        } catch (IllegalArgumentException e) {
+            return true;
+        }
+    }
+
     public static void main(String[] args) {
         ZoneId paris = ZoneId.of("Europe/Paris");
         long start = EventRules.parseTime("2027-01-11T18:00", paris);
@@ -56,6 +65,22 @@ public final class EventRulesTest {
         check("after a tie the next rank is skipped", !rewards.containsKey("nice"));
         check("no progress, no reward", !rewards.containsKey("rouen"));
         check("empty event gives nothing", EventRules.rewards(Map.of(), List.of(500)).isEmpty());
+
+        // Events typed in game
+        EventRules.Def typed = EventRules.define("peche-flash", "FISH", "any", 1000, 3_600_000L, 20,
+                List.of(100), "Pêche éclair");
+        check("typed event accepted", typed.end() == 3_601_000L && typed.targets().isEmpty());
+        check("targets upper-cased", EventRules.define("x", "kill", "zombie, skeleton", 0, 60_000, 0, List.of(1), "t")
+                .targets().equals(Set.of("ZOMBIE", "SKELETON")));
+        check("bad id refused", refused(() -> EventRules.define("Bad Id", "mine", "STONE", 0, 60_000, 0, List.of(1), "t")));
+        check("bad type refused", refused(() -> EventRules.define("x", "dance", "STONE", 0, 60_000, 0, List.of(1), "t")));
+        check("mine needs targets", refused(() -> EventRules.define("x", "mine", "any", 0, 60_000, 0, List.of(1), "t")));
+        check("odd target refused", refused(() -> EventRules.define("x", "mine", "STONE;DROP", 0, 60_000, 0, List.of(1), "t")));
+        check("too long refused", refused(() -> EventRules.define("x", "fish", "any", 0, 40L * 86_400_000L, 0, List.of(1), "t")));
+        check("overlap same type", EventRules.overlaps(diamonds, EventRules.define("y", "mine", "STONE", end - 1, 60_000,
+                0, List.of(1), "t")));
+        check("no overlap other type", !EventRules.overlaps(diamonds, EventRules.define("y", "fish", "any", start, 60_000,
+                0, List.of(1), "t")));
 
         System.out.println(failures == 0 ? "ALL PASSED" : failures + " FAILED");
         if (failures > 0) System.exit(1);

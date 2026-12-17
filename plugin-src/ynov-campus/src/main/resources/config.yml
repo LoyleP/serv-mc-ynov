@@ -126,12 +126,15 @@ discord:
   boss-kills: true
   events: true
 
+# Rewards of the events created in game with /campus event create (1st, 2nd, 3rd campus...).
+event-default-rewards: [500, 300, 150]
+
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).
 leaderboard:
   enabled: true
-  season: "2026-2027"
+  season: "2026-2027"      # starting season; once changed in game (/campus season set), the game's choice wins
   rank-by: total          # total | average (points per member: fairer between big and small campuses)
   timezone: Europe/Paris  # when the daily caps reset (midnight)
   points:
@@ -227,6 +230,20 @@ messages:
   cc-on: "<gold>Chat de campus activé : tes messages ne vont qu'à ton campus. <white>/cc</white> pour revenir au chat général."
   cc-off: "<gray>Retour au chat général."
   event-chunk-full: "<red>Trop de ces blocs ont déjà été posés dans ce coin : pose-le un peu plus loin."
+  event-admin-usage: "<gray>/campus event list\n/campus event create <id> <mine|kill|fish> <cibles,séparées,par,virgules|any> <now|2027-01-11T18:00> <durée: 2h, 7d> <plafond/jour, 0 = aucun> <titre...>\n/campus event stop <id> <dark_gray>(fin maintenant, avec récompenses)\n<gray>/campus event cancel <id> <dark_gray>(annulé, sans récompense)"
+  event-admin-invalid: "<red>Événement refusé : {reason}."
+  event-admin-exists: "<red>L'identifiant {id} est déjà utilisé : prends-en un autre."
+  event-admin-unknown: "<red>Aucun événement en cours ou à venir avec l'identifiant {id} (voir /campus event list)."
+  event-admin-survival-only: "<red>Arrête l'événement depuis le survival : c'est lui qui compte la progression."
+  event-admin-created: "<green>Événement {title} créé : du {start} au {end}. Les deux serveurs le voient dans la minute."
+  event-admin-stopped: "<green>Événement {title} arrêté, récompenses données."
+  event-admin-cancelled: "<green>Événement {title} annulé, aucune récompense."
+  event-cancelled: "<gold>L'événement {title} a été annulé par l'équipe."
+  season-current: "<gold>Saison en cours : <white>{season}</white>. <gray>Saisons enregistrées :"
+  season-line: "<gray>- <white>{season}</white> : {points} points, {players} joueurs"
+  season-usage: "<gray>/campus season set <nom> <dark_gray>: les points repartent de zéro, les anciennes saisons restent enregistrées (on peut y revenir avec la même commande)."
+  season-invalid: "<red>Nom de saison : lettres minuscules, chiffres et -, 32 caractères max (ex. saison-2)."
+  season-changed: "<gold><bold>Nouvelle saison : {season} !</bold> <white>Le classement des campus repart de zéro. Bonne chance !"
   event-none: "<gray>Aucun événement inter-campus prévu pour le moment."
   event-next: "<gold>Prochain événement : <white>{title}</white> ({goal}), à partir de {start}."
   event-started: "<gold><bold>Événement inter-campus :</bold> <white>{title}</white> ! <gray>Objectif : {goal}. Jusqu'à {end}. <white>/event</white> pour le classement."

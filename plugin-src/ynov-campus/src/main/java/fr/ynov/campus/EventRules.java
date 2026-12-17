@@ -39,6 +39,44 @@ final class EventRules {
         return LocalDateTime.parse(text.trim()).atZone(zone).toInstant().toEpochMilli();
     }
 
+    private static final java.util.regex.Pattern ID = java.util.regex.Pattern.compile("[a-z0-9-]{1,32}");
+    private static final java.util.regex.Pattern TARGET = java.util.regex.Pattern.compile("[A-Z0-9_]{2,64}");
+    static final long MAX_DURATION = 31L * 86_400_000L;
+
+    /**
+     * An event typed in game by an admin, checked. Throws IllegalArgumentException with a message for the admin.
+     * targets: comma-separated names, or "any" (fishing only).
+     */
+    static Def define(String id, String typeName, String targets, long start, long duration, int dailyCap,
+                      List<Integer> rewards, String title) {
+        if (!ID.matcher(id).matches()) throw new IllegalArgumentException("identifiant : lettres minuscules, chiffres et -, 32 max");
+        Type type;
+        try {
+            type = Type.valueOf(typeName.toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("type : mine, kill ou fish");
+        }
+        java.util.Set<String> set = new java.util.TreeSet<>();
+        if (!targets.equalsIgnoreCase("any")) {
+            for (String t : targets.split(",")) {
+                String name = t.trim().toUpperCase(java.util.Locale.ROOT);
+                if (!TARGET.matcher(name).matches()) throw new IllegalArgumentException("cible invalide : " + t);
+                set.add(name);
+            }
+        }
+        if (set.isEmpty() && type != Type.FISH) throw new IllegalArgumentException("cibles obligatoires (sauf fish)");
+        if (set.size() > 20) throw new IllegalArgumentException("20 cibles maximum");
+        if (duration <= 0 || duration > MAX_DURATION) throw new IllegalArgumentException("durée : de 1 minute à 31 jours");
+        if (dailyCap < 0 || dailyCap > 100_000) throw new IllegalArgumentException("plafond par jour : de 0 à 100000");
+        if (title.isBlank()) throw new IllegalArgumentException("titre obligatoire");
+        return new Def(id, title, type, java.util.Set.copyOf(set), start, start + duration, dailyCap, List.copyOf(rewards));
+    }
+
+    /** True if both events count the same kind of action at the same time (only the first one would count). */
+    static boolean overlaps(Def a, Def b) {
+        return a.type() == b.type() && a.start() < b.end() && b.start() < a.end();
+    }
+
     /** The first event running now, or null. */
     static Def active(List<Def> defs, long now) {
         for (Def d : defs) if (d.activeAt(now)) return d;
