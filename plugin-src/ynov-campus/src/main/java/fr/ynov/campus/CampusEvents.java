@@ -94,6 +94,7 @@ final class CampusEvents implements Listener, CommandExecutor {
         for (Material m : Material.values()) {
             if (m.isBlock() && (m.name().endsWith("_ORE") || m == Material.ANCIENT_DEBRIS)) watched.add(m);
         }
+        watched.addAll(alsoWatched);
         for (EventRules.Def d : all) {
             if (d.type() != EventRules.Type.MINE) continue;
             for (String t : d.targets()) {
@@ -376,9 +377,31 @@ final class CampusEvents implements Listener, CommandExecutor {
         return null;
     }
 
-    private void count(Player player, EventRules.Def def) {
+    /** Also told about every counted action (daily quests), after the same anti-cheat checks. */
+    interface ActionListener {
+        void onAction(Player player, EventRules.Type type, String target);
+    }
+
+    private final List<ActionListener> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private volatile Set<Material> alsoWatched = Set.of();
+
+    /** Another feature that counts mining, kills or fishing with the same anti-cheat rules. */
+    void addListener(ActionListener listener, Set<Material> blocksToWatch) {
+        listeners.add(listener);
+        Set<Material> more = new HashSet<>(alsoWatched);
+        more.addAll(blocksToWatch);
+        alsoWatched = Set.copyOf(more);
+        setDefs(defs);
+    }
+
+    /** An action that passed every anti-cheat check: count it for the event of its type and tell the listeners. */
+    private void natural(Player player, EventRules.Type type, String target) {
         if (player.getGameMode() != GameMode.SURVIVAL) return;
-        progress.add(def, player.getUniqueId(), player.getName(), plugin.campusOf(player.getUniqueId()), 1);
+        EventRules.Def d = active(type);
+        if (d != null && (d.targets().isEmpty() || d.targets().contains(target))) {
+            progress.add(d, player.getUniqueId(), player.getName(), plugin.campusOf(player.getUniqueId()), 1);
+        }
+        for (ActionListener l : listeners) l.onAction(player, type, target);
     }
 
     /** Position of a block inside its chunk, packed in one number. */
@@ -429,8 +452,7 @@ final class CampusEvents implements Listener, CommandExecutor {
         Block b = event.getBlock();
         if (!watchedBlocks.contains(b.getType())) return;
         if (takePlaced(b)) return; // placed by a player: never counts
-        EventRules.Def d = active(EventRules.Type.MINE);
-        if (d != null && d.targets().contains(b.getType().name())) count(event.getPlayer(), d);
+        natural(event.getPlayer(), EventRules.Type.MINE, b.getType().name());
     }
 
     /** A piston would move a placed ore away from its mark: watched blocks cannot be pushed or pulled. */
@@ -459,19 +481,14 @@ final class CampusEvents implements Listener, CommandExecutor {
         LivingEntity dead = event.getEntity();
         Player killer = dead.getKiller();
         if (killer == null || dead instanceof Player) return;
-        EventRules.Def d = active(EventRules.Type.KILL);
-        if (d == null || !d.targets().contains(dead.getType().name())) return;
         if (UNNATURAL.contains(dead.getEntitySpawnReason().name())) return;
-        count(killer, d);
+        natural(killer, EventRules.Type.KILL, dead.getType().name());
     }
 
     @EventHandler(ignoreCancelled = true, priority = EventPriority.MONITOR)
     public void onFish(PlayerFishEvent event) {
         if (event.getState() != PlayerFishEvent.State.CAUGHT_FISH || !(event.getCaught() instanceof Item item)) return;
-        EventRules.Def d = active(EventRules.Type.FISH);
-        if (d == null) return;
-        if (!d.targets().isEmpty() && !d.targets().contains(item.getItemStack().getType().name())) return;
-        count(event.getPlayer(), d);
+        natural(event.getPlayer(), EventRules.Type.FISH, item.getItemStack().getType().name());
     }
 
     // ---------------------------------------------------------------- /event

@@ -137,6 +137,26 @@ event-default-rewards: [500, 300, 150]
 anti-lag:
   max-same-mobs-per-chunk: 24   # breeding, eggs and golem building stop above this (0 = off)
 
+# Daily quests (survival): every player gets per-day quests from this pool each day (different for each player),
+# reset at midnight (leaderboard.timezone). Same anti-cheat as events: placed blocks, spawner or bred mobs and
+# creative mode never count. Never reuse an id on the same day (progress is stored by id).
+quests:
+  enabled: true
+  per-day: 3
+  pool:
+    - { id: charbon,    title: "Mine 16 minerais de charbon", type: mine, targets: [COAL_ORE, DEEPSLATE_COAL_ORE], amount: 16, points: 15 }
+    - { id: fer,        title: "Mine 10 minerais de fer",     type: mine, targets: [IRON_ORE, DEEPSLATE_IRON_ORE], amount: 10, points: 20 }
+    - { id: cuivre,     title: "Mine 12 minerais de cuivre",  type: mine, targets: [COPPER_ORE, DEEPSLATE_COPPER_ORE], amount: 12, points: 15 }
+    - { id: or,         title: "Mine 4 minerais d'or",        type: mine, targets: [GOLD_ORE, DEEPSLATE_GOLD_ORE, NETHER_GOLD_ORE], amount: 4, points: 25 }
+    - { id: redstone,   title: "Mine 6 minerais de redstone", type: mine, targets: [REDSTONE_ORE, DEEPSLATE_REDSTONE_ORE], amount: 6, points: 20 }
+    - { id: zombies,    title: "Élimine 10 zombies",          type: kill, targets: [ZOMBIE, HUSK, DROWNED, ZOMBIE_VILLAGER], amount: 10, points: 20 }
+    - { id: squelettes, title: "Élimine 8 squelettes",        type: kill, targets: [SKELETON, STRAY, BOGGED], amount: 8, points: 20 }
+    - { id: araignees,  title: "Élimine 8 araignées",         type: kill, targets: [SPIDER, CAVE_SPIDER], amount: 8, points: 20 }
+    - { id: creepers,   title: "Élimine 5 creepers",          type: kill, targets: [CREEPER], amount: 5, points: 25 }
+    - { id: enderman,   title: "Élimine 2 endermen",          type: kill, targets: [ENDERMAN], amount: 2, points: 30 }
+    - { id: peche,      title: "Pêche 8 fois",                type: fish, amount: 8, points: 15 }
+    - { id: saumon,     title: "Pêche 3 saumons",             type: fish, targets: [SALMON], amount: 3, points: 25 }
+
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).
@@ -262,6 +282,14 @@ messages:
   event-mine: "<gray>Ta contribution : <white>{amount}</white> (max {cap} par jour, mise à jour toutes les 30 s)."
   event-list-line: "<gold>{title} <gray>({goal}) : du {start} au {end}, <white>{state}"
   join-flood: "<gold>Beaucoup de nouveaux joueurs arrivent en même temps.</gold>\n<gray>Réessaie dans une minute, merci !"
+  quest-title: "<gold><bold>Quêtes du jour</bold> <gray>(nouvelles quêtes à minuit)"
+  quest-line: "<gray>• <white>{title}</white> : {done}/{amount} <dark_gray>(+{points} points)"
+  quest-line-done: "<green>✔ <st>{title}</st> <dark_gray>(+{points} points gagnés)"
+  quest-footer: "<dark_gray>Les blocs posés par des joueurs et les monstres de spawner ne comptent pas."
+  quest-done: "<gold>Quête terminée : <white>{title}</white> ! <green>+{points} points pour {campus}."
+  quest-loading: "<gray>Tes quêtes se chargent, réessaie dans une seconde."
+  quest-lobby: "<gray>Les quêtes du jour se font en survival : tape <white>/play</white>."
+  quest-off: "<gray>Les quêtes du jour sont désactivées."
   chat-muted: "<red>Doucement ! Tu pourras reparler dans {seconds} s."
   chat-repeated: "<red>Tu as déjà envoyé ce message."
   verify-timeout: "<red>Tu n'as pas vérifié ton adresse Ynov à temps. Reconnecte-toi quand tu as accès à tes mails."
