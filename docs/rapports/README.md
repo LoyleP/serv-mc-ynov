@@ -20,6 +20,7 @@ Pressé ? [Résumé des rapports 9 à 14](RESUME-09-a-14.md) (modération, voyag
 | 12 | [Événements inter-campus](12-evenements-inter-campus.md) | `feature/campus-events` |
 | 13 | [Page de statistiques publique](13-page-stats-publique.md) | `feature/stats-page` |
 | 14 | [Pont Discord](14-pont-discord.md) | `feature/discord-bridge` |
+| 15 | [Revue de sécurité des features 9 à 14](15-revue-securite-09-14.md) | `fix/security-review-09-14` |
 
 ## Lancer le serveur en local (sur ton Mac)
 

@@ -101,7 +101,10 @@ final class Travel implements Listener, CommandExecutor {
                 "seconds", String.valueOf(warmupTicks / 20)));
         BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, () -> {
             pending.remove(id);
-            if (!player.isOnline()) return;
+            if (!player.isOnline() || player.isDead()) {
+                cooldown.undo(id);
+                return;
+            }
             plugin.spawnFor(target).thenAccept(loc -> {
                 if (loc == null) {
                     cooldown.undo(id);
