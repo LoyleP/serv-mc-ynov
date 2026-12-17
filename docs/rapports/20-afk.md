@@ -41,6 +41,6 @@ Recompiler et recopier le jar. **Si ton `config.yml` existe déjà**, copie-y la
 
 ## Ce qui a été testé
 
-- 7 tests automatiques : délai, retour à l'activité, `/afk`, choix du joueur AFK depuis le plus longtemps.
+- 8 tests automatiques : délai, retour à l'activité, `/afk`, choix du joueur AFK depuis le plus longtemps.
 - Vérification de syntaxe ; les 10 séries de tests passent.
 - **Pas encore testé dans un vrai serveur Paper.**
