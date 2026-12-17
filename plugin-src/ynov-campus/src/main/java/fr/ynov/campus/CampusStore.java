@@ -339,6 +339,21 @@ final class CampusStore implements AutoCloseable {
         return out;
     }
 
+    /** Rank of a player inside their campus this season (1 = best) and how many players of it have points. */
+    int[] rankInCampus(String season, String campus, UUID uuid) throws SQLException {
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT "
+                + "(SELECT COUNT(*) FROM campus_points WHERE season = ? AND campus = ? AND uuid <> ? AND points > "
+                + "  (SELECT COALESCE(MAX(points), 0) FROM campus_points WHERE season = ? AND campus = ? AND uuid = ?)), "
+                + "(SELECT COUNT(*) FROM campus_points WHERE season = ? AND campus = ? AND uuid <> ? AND points > 0)")) {
+            String event = EVENT.toString();
+            Object[] params = {season, campus, event, season, campus, uuid.toString(), season, campus, event};
+            for (int i = 0; i < params.length; i++) ps.setString(i + 1, (String) params[i]);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new int[] {rs.getInt(1) + 1, rs.getInt(2)} : new int[] {1, 0};
+            }
+        }
+    }
+
     long playerPoints(String season, UUID uuid) throws SQLException {
         try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
                 "SELECT COALESCE(SUM(points), 0) FROM campus_points WHERE season = ? AND uuid = ?")) {

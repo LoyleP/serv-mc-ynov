@@ -60,6 +60,10 @@ commands:
     description: Today's quests (survival). Each finished quest earns points for your campus.
     usage: /quetes
     aliases: [quests, quete]
+  profil:
+    description: A player's card (campus, points, rank, quests). Without a name, your own.
+    usage: /profil [player]
+    aliases: [profile, stats]
   classement:
     description: Show the campus ranking of the season, or the best players of one campus.
     usage: /classement [campus-id]
