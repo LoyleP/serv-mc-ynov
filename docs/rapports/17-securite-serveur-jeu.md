@@ -41,6 +41,13 @@ constructions, et que le serveur tienne face aux attaques réseau (DDoS).
 Pour les plugins à installer, je n'ai pas réécrit ce qui existe déjà : ces trois-là sont utilisés par des milliers de
 serveurs et bien plus sûrs qu'un code fait maison. En production, `preflight.py` prévient s'ils manquent.
 
+## Décision : PvP ouvert
+
+Le PvP reste ouvert partout en survival, sauf sur les îles des campus, où il est interdit pour qu'on ne puisse pas
+attaquer les joueurs à leur arrivée. Pas de système de combat « sur accord » : c'est un survival, se battre
+fait partie du jeu. La protection contre le grief (pillage, destruction) repose sur le plugin de protection de
+terrain et CoreProtect.
+
 ## Ce que tu dois faire
 
 1. Sur ton Mac (et plus tard sur le VPS), applique les réglages Paper recommandés :
