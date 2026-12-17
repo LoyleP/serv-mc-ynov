@@ -140,9 +140,9 @@ final class Quests implements Listener, CommandExecutor, CampusEvents.ActionList
         }
     }
 
-    /** Quests finished today, for /profil (async). -1 when quests are off. */
+    /** Quests finished today, for /profil (async, works on the lobby too). -1 when quests are off. */
     int doneToday(UUID player) throws SQLException {
-        return enabled ? store.doneCount(player, quests.today()) : -1;
+        return plugin.getConfig().getBoolean("quests.enabled", true) ? store.doneCount(player, quests.today()) : -1;
     }
 
     @Override
