@@ -70,6 +70,10 @@ anti-abuse:
     mute-seconds: 30
     max-repeats: 2
     repeat-window-seconds: 30
+  # Bot attack: above this many new unverified accounts per minute, the next ones are asked to retry a minute
+  # later (lobby, verification on). Verified students always get in. Raise it for a launch day.
+  join-flood:
+    max-unverified-per-minute: 40
 
 # Moderation. Sanctions are stored in the database and apply to the whole network (lobby and survival).
 # Give the permission ynov.mod to moderators (with LuckPerms, for instance) rather than making them op.
@@ -128,6 +132,10 @@ discord:
 
 # Rewards of the events created in game with /campus event create (1st, 2nd, 3rd campus...).
 event-default-rewards: [500, 300, 150]
+
+# Against players who would make the server lag for everyone (mob farms piling hundreds of animals).
+anti-lag:
+  max-same-mobs-per-chunk: 24   # breeding, eggs and golem building stop above this (0 = off)
 
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
@@ -253,6 +261,7 @@ messages:
   event-top-players: "<gray>Meilleurs joueurs : <white>{players}"
   event-mine: "<gray>Ta contribution : <white>{amount}</white> (max {cap} par jour, mise à jour toutes les 30 s)."
   event-list-line: "<gold>{title} <gray>({goal}) : du {start} au {end}, <white>{state}"
+  join-flood: "<gold>Beaucoup de nouveaux joueurs arrivent en même temps.</gold>\n<gray>Réessaie dans une minute, merci !"
   chat-muted: "<red>Doucement ! Tu pourras reparler dans {seconds} s."
   chat-repeated: "<red>Tu as déjà envoyé ce message."
   verify-timeout: "<red>Tu n'as pas vérifié ton adresse Ynov à temps. Reconnecte-toi quand tu as accès à tes mails."

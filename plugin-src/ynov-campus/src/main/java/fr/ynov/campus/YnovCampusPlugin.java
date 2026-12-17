@@ -123,6 +123,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         }
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new Protection(this), this);
+        getServer().getPluginManager().registerEvents(new ServerGuard(this), this);
         try {
             Moderation moderation = new Moderation(this, new ModerationStore(this::store));
             getServer().getPluginManager().registerEvents(moderation, this);
@@ -293,6 +294,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     /** Posts to Discord if a webhook is configured. Text from players or config must go through DiscordWebhook.escape. */
     void discord(String message) {
         if (discord != null) discord.send(message);
+    }
+
+    boolean verificationOn() {
+        return verifyEnabled;
     }
 
     boolean lobbyMode() {

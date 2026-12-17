@@ -12,6 +12,9 @@ import sys
 import tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I removes it; this folder is part of the project
+import game_hardening  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 if len(sys.argv) == 3 and sys.argv[1] == "--root":
     ROOT = Path(sys.argv[2]).resolve()
@@ -167,6 +170,20 @@ for server in BACKENDS:
     sm = re.search(r"(?m)^    secret: ['\"]?(.*?)['\"]?\s*$", block)
     if secret is not None and (not sm or sm.group(1) != secret):
         fail(f"{server}/config/paper-global.yml: proxies.velocity.secret differs from velocity/forwarding.secret")
+
+# ---------------------------------------------------------------- exploits, lag machines, cheats
+for server, file, key, current, wanted, why, fixable, prod, ok in game_hardening.evaluate(ROOT):
+    if ok:
+        continue
+    if current is None:
+        warn(f"{server}/{file}: setting {key} not found, check it by hand ({why})")
+    else:
+        fix = " (python3 -I scripts/game_hardening.py --apply fixes it)" if fixable and wanted else ""
+        warn(f"{server}/{file}: {key} = {current}" + (f", should be {wanted}" if wanted else "") + f": {why}{fix}",
+             prod_error=prod)
+if production:
+    for why in game_hardening.missing_plugins(ROOT):
+        warn(f"survival/plugins: missing {why}")
 
 # ---------------------------------------------------------------- report
 for w in warnings:
