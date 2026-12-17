@@ -157,6 +157,13 @@ quests:
     - { id: peche,      title: "Pêche 8 fois",                type: fish, amount: 8, points: 15 }
     - { id: saumon,     title: "Pêche 3 saumons",             type: fish, targets: [SALMON], amount: 3, points: 25 }
 
+# AFK: after this many minutes without a real action (turning the head, chat, clicks, blocks), a player is shown
+# as [AFK] and earns no playtime points. When fewer than free-slots-when-full places are left, the player AFK
+# for the longest time is disconnected so others can join (0 = never). Moderators and ynov.afk.bypass are spared.
+afk:
+  after-minutes: 5
+  free-slots-when-full: 2
+
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).
@@ -296,6 +303,9 @@ messages:
   profile-points: "<gray>Saison {season} : <white>{points} points</white>, {rank}e de son campus sur {of}"
   profile-quests: "<gray>Quêtes du jour terminées : <white>{done}"
   profile-event: "<gray>Événement {title} : <white>{amount}"
+  afk-now: "<gray>Tu es maintenant AFK (affiché dans la liste des joueurs)."
+  afk-self: "<gray>Tu es marqué AFK jusqu'à ta prochaine action."
+  afk-kicked: "<gold>Le serveur est plein et tu étais AFK depuis un moment.</gold>\n<gray>Ta place a été libérée pour un autre joueur : reconnecte-toi quand tu veux !"
   chat-muted: "<red>Doucement ! Tu pourras reparler dans {seconds} s."
   chat-repeated: "<red>Tu as déjà envoyé ce message."
   verify-timeout: "<red>Tu n'as pas vérifié ton adresse Ynov à temps. Reconnecte-toi quand tu as accès à tes mails."

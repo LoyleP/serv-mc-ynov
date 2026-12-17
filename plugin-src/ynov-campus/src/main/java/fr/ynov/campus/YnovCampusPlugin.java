@@ -100,6 +100,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private CampusChat campusChat;
     private CampusEvents events;
     private Quests quests;
+    private Afk afk;
     /** Null when no webhook is configured, and always on the lobby (nothing to relay there). */
     private DiscordWebhook discord;
     /** One Discord message per player and boss type every 10 minutes: summoned Wardens must not flood the channel. */
@@ -125,6 +126,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new Protection(this), this);
         getServer().getPluginManager().registerEvents(new ServerGuard(this), this);
+        afk = new Afk(this);
+        getServer().getPluginManager().registerEvents(afk, this);
+        getCommand("afk").setExecutor(afk);
+        afk.start();
         try {
             Moderation moderation = new Moderation(this, new ModerationStore(this::store));
             getServer().getPluginManager().registerEvents(moderation, this);
@@ -566,6 +571,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private void playtimeTick() {
         if (!leaderboardOn) return;
         for (Player p : Bukkit.getOnlinePlayers()) {
+            if (afk != null && afk.isAfk(p)) continue; // AFK pools move players without them being there
             Location now = p.getLocation();
             Location before = lastPos.put(p.getUniqueId(), now);
             if (before != null && before.getWorld() == now.getWorld()
