@@ -56,6 +56,10 @@ commands:
     description: The current inter-campus event and its standings. /event list shows them all.
     usage: /event [list]
     aliases: [evenement, defi]
+  quetes:
+    description: Today's quests (survival). Each finished quest earns points for your campus.
+    usage: /quetes
+    aliases: [quests, quete]
   classement:
     description: Show the campus ranking of the season, or the best players of one campus.
     usage: /classement [campus-id]

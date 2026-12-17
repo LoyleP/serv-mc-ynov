@@ -23,6 +23,7 @@ Pressé ? [Résumé des rapports 9 à 14](RESUME-09-a-14.md) (modération, voyag
 | 15 | [Revue de sécurité des features 9 à 14](15-revue-securite-09-14.md) | `fix/security-review-09-14` |
 | 16 | [Outils admin : événements et saisons en jeu](16-outils-admin.md) | `feature/admin-tools` |
 | 17 | [Sécurité du serveur de jeu : attaques, triche, grief](17-securite-serveur-jeu.md) | `feature/server-hardening` |
+| 18 | [Quêtes du jour](18-quetes-du-jour.md) | `feature/daily-quests` |
 
 ## Lancer le serveur en local (sur ton Mac)
 

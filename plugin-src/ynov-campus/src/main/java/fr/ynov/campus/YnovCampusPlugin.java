@@ -99,6 +99,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private ChatGuard chatGuard;
     private CampusChat campusChat;
     private CampusEvents events;
+    private Quests quests;
     /** Null when no webhook is configured, and always on the lobby (nothing to relay there). */
     private DiscordWebhook discord;
     /** One Discord message per player and boss type every 10 minutes: summoned Wardens must not flood the channel. */
@@ -148,6 +149,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             getCommand("event").setExecutor(events);
             events.start();
             new StatsPage(this, events).start();
+            quests = new Quests(this, new QuestStore(this::store), events);
+            getServer().getPluginManager().registerEvents(quests, this);
+            getCommand("quetes").setExecutor(quests);
+            quests.start();
         } catch (SQLException e) {
             // Without these tables, bans would not be enforced: refuse to run rather than run unprotected.
             getLogger().severe("Cannot create the moderation tables: " + e.getMessage());
@@ -169,6 +174,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (board != null) board.remove();
         if (ledger != null && store != null) flushPoints();
         if (events != null && store != null) events.stop();
+        if (quests != null && store != null) quests.stop();
         if (store != null) store.close();
         if (discord != null) discord.close();
     }
@@ -298,6 +304,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     boolean verificationOn() {
         return verifyEnabled;
+    }
+
+    Quests quests() {
+        return quests;
     }
 
     boolean lobbyMode() {
