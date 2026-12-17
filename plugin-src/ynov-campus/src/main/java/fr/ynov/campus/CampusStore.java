@@ -74,7 +74,53 @@ final class CampusStore implements AutoCloseable {
                     + "name VARCHAR(16) NOT NULL, "
                     + "points BIGINT NOT NULL DEFAULT 0, "
                     + "PRIMARY KEY (season, uuid, campus))");
+            // Settings changed in game and shared by every server (the current season).
+            s.execute("CREATE TABLE IF NOT EXISTS campus_settings ("
+                    + "name VARCHAR(32) NOT NULL PRIMARY KEY, "
+                    + "value VARCHAR(255) NOT NULL)");
         }
+    }
+
+    /** A setting changed in game, or null if it was never set (the config.yml value then applies). */
+    String setting(String name) throws SQLException {
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement(
+                "SELECT value FROM campus_settings WHERE name = ?")) {
+            ps.setString(1, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    void setSetting(String name, String value) throws SQLException {
+        try (Connection c = open()) {
+            try (PreparedStatement update = c.prepareStatement("UPDATE campus_settings SET value = ? WHERE name = ?")) {
+                update.setString(1, value);
+                update.setString(2, name);
+                if (update.executeUpdate() > 0) return;
+            }
+            try (PreparedStatement insert = c.prepareStatement(
+                    "INSERT INTO campus_settings (name, value) VALUES (?, ?)")) {
+                insert.setString(1, name);
+                insert.setString(2, value);
+                insert.executeUpdate();
+            }
+        }
+    }
+
+    record SeasonSummary(String season, long points, int players) {}
+
+    /** Every season that has points, with its total and number of players (campus bonuses excluded). */
+    List<SeasonSummary> seasons() throws SQLException {
+        List<SeasonSummary> out = new ArrayList<>();
+        try (Connection c = open(); PreparedStatement ps = c.prepareStatement("SELECT season, SUM(points), "
+                + "COUNT(DISTINCT CASE WHEN uuid <> ? THEN uuid END) FROM campus_points GROUP BY season ORDER BY season")) {
+            ps.setString(1, EVENT.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) out.add(new SeasonSummary(rs.getString(1), rs.getLong(2), rs.getInt(3)));
+            }
+        }
+        return out;
     }
 
     /** Borrows a pooled connection; closing it gives it back. */
