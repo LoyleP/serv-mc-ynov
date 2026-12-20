@@ -12,6 +12,9 @@ javac --release 17 -encoding UTF-8 -d "$out" \
   src/main/java/fr/ynov/campus/StatsJson.java src/main/java/fr/ynov/campus/DiscordWebhook.java \
   src/main/java/fr/ynov/campus/PlayerText.java src/main/java/fr/ynov/campus/DailyQuests.java \
   src/main/java/fr/ynov/campus/AfkTracker.java \
+  src/main/java/fr/ynov/campus/CoinStore.java src/main/java/fr/ynov/campus/CampusStore.java \
+  src/main/java/fr/ynov/campus/ShopPricing.java \
+  src/main/java/fr/ynov/campus/TerritoryLayout.java \
   src/test/java/fr/ynov/campus/*.java
 java -cp "$out" fr.ynov.campus.VerificationTest
 java -cp "$out" fr.ynov.campus.LeaderboardTest
@@ -23,3 +26,6 @@ java -cp "$out" fr.ynov.campus.StatsJsonTest
 java -cp "$out" fr.ynov.campus.DiscordWebhookTest
 java -cp "$out" fr.ynov.campus.DailyQuestsTest
 java -cp "$out" fr.ynov.campus.AfkTrackerTest
+java -cp "$out" fr.ynov.campus.CoinsTest
+java -cp "$out" fr.ynov.campus.ShopPricingTest
+java -cp "$out" fr.ynov.campus.TerritoryLayoutTest

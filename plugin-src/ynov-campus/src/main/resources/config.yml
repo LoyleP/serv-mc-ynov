@@ -1,6 +1,11 @@
 # YnovCampus configuration.
 # Install the same jar on the lobby and the survival server; only "mode" differs.
-mode: lobby                 # lobby | survival
+mode: lobby                 # lobby | survival | single
+# single = one server, one world (e.g. a hosted panel). The lobby is an area of the world: /campus setlobby where you
+# stand, and each campus spawn is a red 3x3 pad placed by /campus mark <id|all>. No proxy, no lobby server.
+lobby-radius: 16            # single: protected, no damage, no monsters within this many blocks of the lobby spot
+spawn-portal-radius: 100    # single: nether portals within this many blocks of the lobby spot lead to the player's campus
+marker-protect-radius: 8    # single: protected area around each campus pad
 lobby-server: lobby         # server names as written in velocity.toml
 survival-server: survival
 
@@ -90,6 +95,18 @@ travel:
   combat-seconds: 15        # refused this long after hitting or being hit by a player
   no-pvp-on-islands: true   # nobody can kill players arriving on a campus island
 
+# Ycoins (YC), the shop currency. Balances live in the plugin database.
+coins:
+  welcome-bonus: 100        # given once, when a player first has a campus
+  quest-multiplier: 2       # quest points x this = coins (15-30 pts -> 30-60 YC)
+  per-active-hour: 10
+  event-win: 150            # to every player of the winning campus
+
+# /sethome, /home, /tpa, /back, /spawn: same warm-up as /hub, no cooldown.
+homes:
+  max: 3                    # homes per player (admins: no limit)
+  tpa-expire-seconds: 60    # a /tpa request is forgotten after this
+
 # Chat. <campus> = coloured campus tag, <name> = player name, <message> = what they typed (plain text: players
 # cannot use colours or links). The campus channel (/cc) is per server.
 campus-chat:
@@ -130,6 +147,21 @@ discord:
   boss-kills: true
   events: true
 
+# Ready-made events for the launcher menu (/event start, admins). key: a-z, 0-9, - (18 max); type mine|kill|fish;
+# targets: blocks (mine) or mobs (kill), empty for fish = any catch; daily-cap 0 = no limit per player.
+event-presets:
+  - { key: diamants, title: "Chasse aux diamants", type: mine, targets: [DIAMOND_ORE, DEEPSLATE_DIAMOND_ORE], icon: DIAMOND, daily-cap: 0 }
+  - { key: fer, title: "Ruée vers le fer", type: mine, targets: [IRON_ORE, DEEPSLATE_IRON_ORE], icon: RAW_IRON, daily-cap: 0 }
+  - { key: or, title: "Fièvre de l'or", type: mine, targets: [GOLD_ORE, DEEPSLATE_GOLD_ORE, NETHER_GOLD_ORE], icon: RAW_GOLD, daily-cap: 0 }
+  - { key: netherite, title: "Débris antiques", type: mine, targets: [ANCIENT_DEBRIS], icon: ANCIENT_DEBRIS, daily-cap: 0 }
+  - { key: zombies, title: "Invasion zombie", type: kill, targets: [ZOMBIE, ZOMBIE_VILLAGER, HUSK, DROWNED], icon: ROTTEN_FLESH, daily-cap: 0 }
+  - { key: squelettes, title: "Chasse aux squelettes", type: kill, targets: [SKELETON, STRAY, BOGGED], icon: BONE, daily-cap: 0 }
+  - { key: creepers, title: "Opération creeper", type: kill, targets: [CREEPER], icon: GUNPOWDER, daily-cap: 0 }
+  - { key: araignees, title: "Toiles et araignées", type: kill, targets: [SPIDER, CAVE_SPIDER], icon: STRING, daily-cap: 0 }
+  - { key: endermen, title: "Chasse aux endermen", type: kill, targets: [ENDERMAN], icon: ENDER_PEARL, daily-cap: 0 }
+  - { key: monstres, title: "Nuit des monstres", type: kill, targets: [ZOMBIE, HUSK, DROWNED, SKELETON, STRAY, BOGGED, CREEPER, SPIDER, CAVE_SPIDER, ENDERMAN, WITCH, SLIME, PHANTOM], icon: IRON_SWORD, daily-cap: 0 }
+  - { key: peche, title: "Concours de pêche", type: fish, targets: [], icon: FISHING_ROD, daily-cap: 0 }
+
 # Rewards of the events created in game with /campus event create (1st, 2nd, 3rd campus...).
 event-default-rewards: [500, 300, 150]
 
@@ -167,6 +199,19 @@ afk:
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).
+# Campus territories (survival): one square per campus, placed at random on land by /campus territories generate.
+# Inside, only that campus (and ops) can break, place, or use doors, chests and the like. The hub stays free.
+territories:
+  size: 2000              # side of each square, in blocks
+  gap: 1000               # at least this much free land between two territories
+  min-distance: 2500      # territory centres this far from the hub at least...
+  max-distance: 9000      # ...and at most this far
+  land-ratio: 0.8         # share of the square that must be land (no ocean or river)
+  max-tries: 4000
+  hub: { x: 16, z: -116, free-radius: 300 }   # free circle around the hub and shop
+  fixed:                  # campuses that do not move: territory centre, and their pad (spawn) if set
+    bordeaux: { x: -1014, z: -86, spawn-x: -64, spawn-z: -86 }
+
 leaderboard:
   enabled: true
   season: "2026-2027"      # starting season; once changed in game (/campus season set), the game's choice wins
@@ -206,6 +251,8 @@ messages:
   menu-title: "<dark_blue>Choisis ton campus"
   compass-name: "<gold>Choisir mon campus"
   chosen: "<green>Campus choisi : <white>{campus}<green>. Direction le survival !"
+  portal-hint: "<gold>Passe dans un des portails du spawn pour rejoindre le campus <white>{campus}</white> !"
+  portal-no-campus: "<yellow>Choisis d'abord ton campus."
   locked: "<red>Tu as déjà commencé l'aventure avec un autre campus. Demande à un admin pour en changer."
   already: "<gray>Ton campus : <white>{campus}<gray>. Tape <white>/play<gray> pour rejoindre le survival."
   no-campus: "<red>Choisis d'abord ton campus dans le lobby."
@@ -260,6 +307,49 @@ messages:
   travel-cancelled-move: "<red>Téléportation annulée : tu as bougé."
   travel-cancelled-damage: "<red>Téléportation annulée : tu as pris des dégâts."
   travel-arrived: "<green>Bienvenue sur l'île de {campus} !"
+  travel-arrived-place: "<green>Téléporté : {place}."
+  coins-balance: "<gold>Ton solde : <white>{coins}"
+  coins-balance-other: "<gold>Solde de {player} : <white>{coins}"
+  coins-welcome: "<gold>Bienvenue ! Tu reçois <white>{coins}</white> pour démarrer. Tape <white>/solde</white> pour voir ton argent."
+  coins-pay-usage: "<gray>Usage : <white>/pay <joueur> <montant></white> (montant entier, 1 à 1 000 000)."
+  coins-pay-self: "<red>Tu ne peux pas te payer toi-même."
+  coins-unknown-player: "<red>Joueur introuvable (il doit être connecté)."
+  coins-not-enough: "<red>Tu n'as pas assez de Ycoins."
+  coins-paid: "<green>Tu as envoyé <white>{coins}</white> à {player}."
+  coins-earned: "<gold>+{coins}"
+  coins-received: "<green>{player} t'a envoyé <white>{coins}</white>."
+  shop-no-spawn: "<red>La boutique n'est pas encore ouverte."
+  shop-sell-hint: "<gray>Pour <white>échanger</white> contre des Ycoins : clic droit sur l'objet, ou va au stand <white>Ycoins</white>."
+  board-carry: "<gold>Tu portes le panneau. <gray>Vise pour le déplacer · molette : taille · accroupi + molette : distance · F : tourner · clic gauche : pencher (accroupi = sens inverse) · <white>clic droit pour le poser</white>."
+  board-carry-bar: "<gold>Taille {size} · {distance} m · Tourner {angle}° · Pencher {tilt}°  <white>· clic droit : poser"
+  board-placed: "<green>Panneau posé. <gray>/shop board move à côté pour le reprendre."
+  shop-bought: "<green>Acheté : <white>{lots} x {item}</white> pour <white>{coins}</white>."
+  shop-mystery: "<gold>La boîte mystère contenait : <white>{item}</white> !"
+  shop-sold: "<green>Échangé contre <white>{coins}</white>."
+  shop-full: "<red>Pas assez de place dans ton inventaire."
+  shop-limit: "<red>Limite atteinte pour cet objet. Reviens plus tard !"
+  shop-not-sold: "<red>La boutique ne vend pas cet objet."
+  shop-not-bought: "<red>La boutique n'échange pas cet objet."
+  shop-not-enough-items: "<red>Il te faut au moins un lot de {amount} (objets non renommés ni enchantés)."
+  shop-nothing-to-sell: "<gray>Rien à échanger dans ton inventaire."
+  home-set: "<green>Maison <white>{name}</white> enregistrée ici."
+  home-deleted: "<gray>Maison <white>{name}</white> supprimée."
+  home-none: "<gray>Tu n'as pas encore de maison : tape <white>/sethome</white> là où tu veux revenir."
+  home-unknown: "<red>Maison inconnue. Tes maisons : <white>{homes}"
+  home-list: "<gray>Tes maisons ({count}/{max}) : <white>{homes}"
+  home-limit: "<red>Tu as déjà {max} maisons : supprime-en une avec <white>/delhome <nom></white>."
+  home-bad-name: "<red>Nom de maison : lettres, chiffres, - ou _, 16 caractères maximum."
+  home-not-here: "<red>Impossible de placer une maison dans le lobby."
+  home-no-spawn: "<red>Le spawn n'est pas encore défini."
+  tpa-usage: "<gray>Usage : <white>/tpa <joueur></white> (aller vers lui) ou <white>/tpahere <joueur></white> (le faire venir)."
+  tpa-sent: "<gray>Demande envoyée à <white>{player}</white>."
+  tpa-received: "<gold>{player} veut se téléporter vers toi. <white>/tpaccept</white> ou <white>/tpdeny</white> ({seconds} s)."
+  tpa-received-here: "<gold>{player} veut que tu viennes à lui. <white>/tpaccept</white> ou <white>/tpdeny</white> ({seconds} s)."
+  tpa-accepted: "<green>{player} a accepté la téléportation."
+  tpa-denied: "<gray>Demande de {player} refusée."
+  tpa-denied-by: "<red>{player} a refusé ta demande."
+  tpa-none: "<gray>Aucune demande de téléportation en attente."
+  back-none: "<gray>Aucune position précédente."
   cc-no-campus: "<red>Choisis d'abord ton campus pour utiliser le chat de campus."
   cc-no-command: "<red>Un message de campus ne peut pas commencer par /."
   cc-on: "<gold>Chat de campus activé : tes messages ne vont qu'à ton campus. <white>/cc</white> pour revenir au chat général."

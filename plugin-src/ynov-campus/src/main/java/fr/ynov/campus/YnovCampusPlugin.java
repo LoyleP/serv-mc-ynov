@@ -40,6 +40,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.entity.Warden;
 import org.bukkit.entity.Wither;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.EventHandler;
@@ -50,6 +52,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -63,7 +66,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     private static final MiniMessage MM = MiniMessage.miniMessage();
-    private static final String ADMIN = "ynov.campus.admin";
+    static final String ADMIN = "ynov.campus.admin";
     /** Minimum delay between two database actions (menu click, /play) of the same player. */
     private static final long ACTION_COOLDOWN_MS = 1500;
     /** Environment variable that overrides database.password, so the password can stay out of config.yml. */
@@ -74,8 +77,13 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     private final List<Campus> campuses = new ArrayList<>();
     private CampusStore store;
+    private Coins coins;
+    private Territories territories;
+    private BuildCarry buildCarry;
     private boolean lobbyMode;
+    private boolean singleMode; // one server: the lobby is an area of the survival world
     private NamespacedKey campusKey;
+    private NamespacedKey menuKey;
     private File spawnsFile;
     private YamlConfiguration spawns;
     private final Map<UUID, Long> lastAction = new ConcurrentHashMap<>();
@@ -119,11 +127,17 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     public void onEnable() {
         saveDefaultConfig();
         campusKey = new NamespacedKey(this, "campus");
+        menuKey = new NamespacedKey(this, "menu");
         if (!load()) {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
         getServer().getPluginManager().registerEvents(this, this);
+        if (!lobbyMode) {
+            territories = new Territories(this);
+            getServer().getPluginManager().registerEvents(territories, this);
+            getCommand("carte").setExecutor(territories);
+        }
         getServer().getPluginManager().registerEvents(new Protection(this), this);
         getServer().getPluginManager().registerEvents(new ServerGuard(this), this);
         afk = new Afk(this);
@@ -137,10 +151,32 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 getCommand(c).setExecutor(moderation);
             }
             moderation.start();
+            CoinStore coinStore = new CoinStore(this::store);
+            coins = new Coins(this, coinStore);
+            getServer().getPluginManager().registerEvents(coins, this);
+            getCommand("solde").setExecutor(coins);
+            getCommand("pay").setExecutor(coins);
             Travel travel = new Travel(this);
             getServer().getPluginManager().registerEvents(travel, this);
             getCommand("hub").setExecutor(travel);
             getCommand("visit").setExecutor(travel);
+            if (!lobbyMode) {
+                Shop shop = new Shop(this, coinStore, travel);
+                getServer().getPluginManager().registerEvents(shop, this);
+                getCommand("shop").setExecutor(shop);
+                getCommand("shop").setTabCompleter(shop);
+            }
+            if (!lobbyMode && Bukkit.getPluginManager().getPlugin("WorldEdit") != null) {
+                buildCarry = new BuildCarry(this);
+                getServer().getPluginManager().registerEvents(buildCarry, this);
+                getCommand("build").setExecutor(buildCarry);
+            }
+            Teleports teleports = new Teleports(this, travel);
+            getServer().getPluginManager().registerEvents(teleports, this);
+            for (String c : Teleports.COMMANDS) {
+                getCommand(c).setExecutor(teleports);
+                getCommand(c).setTabCompleter(teleports);
+            }
             campusChat = new CampusChat(this);
             getServer().getPluginManager().registerEvents(campusChat, this);
             getCommand("cc").setExecutor(campusChat);
@@ -166,9 +202,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             return;
         }
         getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
-        if (lobbyMode) {
+        if (lobbyMode || singleMode) {
             Bukkit.getScheduler().runTaskTimer(this, this::refreshBoard, 100L, 1200L);
-        } else {
+        }
+        if (!lobbyMode) {
             Bukkit.getScheduler().runTaskTimer(this, this::playtimeTick, 1200L, 1200L);
             Bukkit.getScheduler().runTaskTimerAsynchronously(this, this::flushPoints, 600L, 600L);
             Bukkit.getScheduler().runTaskTimerAsynchronously(this, this::refreshSeason, 1200L, 1200L);
@@ -180,6 +217,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (board != null) board.remove();
         if (ledger != null && store != null) flushPoints();
         if (events != null && store != null) events.stop();
+        if (territories != null) territories.saveAll();
+        if (buildCarry != null) buildCarry.stopAll();
         if (quests != null && store != null) quests.stop();
         if (store != null) store.close();
         if (discord != null) discord.close();
@@ -187,7 +226,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     private boolean load() {
         reloadConfig();
-        lobbyMode = getConfig().getString("mode", "lobby").equalsIgnoreCase("lobby");
+        String mode = getConfig().getString("mode", "lobby");
+        singleMode = mode.equalsIgnoreCase("single");
+        lobbyMode = mode.equalsIgnoreCase("lobby");
         campuses.clear();
         for (Map<?, ?> m : getConfig().getMapList("campuses")) {
             Material icon = Material.matchMaterial(String.valueOf(m.get("icon")));
@@ -230,7 +271,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 getConfig().getInt(a + "max-repeats", 2),
                 getConfig().getLong(a + "repeat-window-seconds", 30) * 1000L),
                 System::currentTimeMillis);
-        getLogger().info("Mode " + (lobbyMode ? "lobby" : "survival") + ", " + campuses.size() + " campuses"
+        getLogger().info("Mode " + (singleMode ? "single (one world)" : lobbyMode ? "lobby" : "survival") + ", " + campuses.size() + " campuses"
                 + ", student verification " + (verifyEnabled ? "ON" : "off") + ".");
         return true;
     }
@@ -257,7 +298,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 password,
                 getConfig().getString(v + "smtp.from", ""),
                 getConfig().getString(v + "smtp.from-name", "Serveur Minecraft Ynov")));
-        if (verifyEnabled && lobbyMode && getConfig().getString(v + "smtp.host", "").isEmpty()) {
+        if (verifyEnabled && (lobbyMode || singleMode) && getConfig().getString(v + "smtp.host", "").isEmpty()) {
             getLogger().severe("verification is enabled but verification.smtp.host is empty: no code can be sent.");
         }
         if (verifyEnabled && getConfig().getStringList(v + "allowed-domains").isEmpty()) {
@@ -320,26 +361,95 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         return lobbyMode;
     }
 
+    boolean singleMode() {
+        return singleMode;
+    }
+
+    /** Single mode: the lobby spot (set with /campus setlobby), or the world spawn until then. */
+    Location lobbyLocation() {
+        World world = Bukkit.getWorld(spawns.getString("lobby.world", getConfig().getString("spawn-world", "world")));
+        if (world == null) return null;
+        if (!spawns.isSet("lobby.x")) return world.getSpawnLocation().add(0.5, 0, 0.5);
+        return new Location(world, spawns.getDouble("lobby.x"), spawns.getDouble("lobby.y"), spawns.getDouble("lobby.z"),
+                (float) spawns.getDouble("lobby.yaw"), 0f);
+    }
+
+    /** Single mode: true inside the lobby area (a square of lobby-radius blocks around the lobby spot). */
+    boolean inLobbyArea(Location l) {
+        if (!singleMode || l == null) return false;
+        Location c = lobbyLocation();
+        int r = getConfig().getInt("lobby-radius", 16);
+        return c != null && c.getWorld().equals(l.getWorld())
+                && Math.abs(l.getX() - c.getX()) <= r && Math.abs(l.getZ() - c.getZ()) <= r;
+    }
+
+    /** Lobby restrictions apply: the whole lobby server, or the lobby area of a single-world server. */
+    private boolean lobbyRules(org.bukkit.entity.HumanEntity player) {
+        return lobbyMode || (singleMode && inLobbyArea(player.getLocation()));
+    }
+
+    private void toLobby(Player player) {
+        Location l = lobbyLocation();
+        if (l != null) player.teleportAsync(l);
+    }
+
+    private boolean isMenuCompass(ItemStack item) {
+        if (item == null || item.getType() != Material.COMPASS) return false;
+        if (lobbyMode) return true; // the lobby server has no other compass
+        return item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(menuKey, PersistentDataType.BYTE);
+    }
+
+    private void giveCompass(Player player) {
+        for (ItemStack i : player.getInventory().getContents()) if (isMenuCompass(i)) return;
+        player.getInventory().addItem(compass());
+    }
+
+    private void takeCompass(Player player) {
+        ItemStack[] items = player.getInventory().getContents();
+        for (int i = 0; i < items.length; i++) if (isMenuCompass(items[i])) player.getInventory().setItem(i, null);
+    }
+
     List<Campus> campuses() {
         return campuses;
     }
 
     /** Campus id of an online player on this server, or null (no campus yet, or not loaded). */
+    /** A config section, or the plugin's built-in one when an older config.yml does not have it yet. */
+    org.bukkit.configuration.ConfigurationSection section(String path) {
+        // getConfigurationSection would hand back an empty section for a path only in the defaults: check first.
+        if (getConfig().contains(path, true)) return getConfig().getConfigurationSection(path);
+        return getConfig().getDefaults() == null ? null : getConfig().getDefaults().getConfigurationSection(path);
+    }
+
+    Territories territories() {
+        return territories;
+    }
+
+    Coins coins() {
+        return coins;
+    }
+
     String campusOf(UUID player) {
         return campusOf.get(player);
     }
 
+    /** A message from config.yml, falling back to the plugin's built-in text when an older config lacks the key. */
+    private String text(String key) {
+        String s = getConfig().getString("messages." + key);
+        return s != null ? s : key;
+    }
+
     Component msg(String key) {
-        return MM.deserialize(getConfig().getString("messages." + key, key));
+        return MM.deserialize(text(key));
     }
 
     Component msg(String key, Campus campus) {
-        return MM.deserialize(getConfig().getString("messages." + key, key).replace("{campus}", campus.name()));
+        return MM.deserialize(text(key).replace("{campus}", campus.name()));
     }
 
     /** Message from config with {placeholders}. Values are escaped: player text cannot inject colours or links. */
     Component msg(String key, String... pairs) {
-        String text = getConfig().getString("messages." + key, key);
+        String text = text(key);
         for (int i = 0; i + 1 < pairs.length; i += 2) {
             text = text.replace("{" + pairs[i] + "}", MM.escapeTags(pairs[i + 1]));
         }
@@ -347,7 +457,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     }
 
     /** True when this player must still prove they are a Ynov student before playing. */
-    private boolean needsVerification(Player player) {
+    boolean needsVerification(Player player) {
         return verifyEnabled && !verified.contains(player.getUniqueId())
                 && !player.hasPermission(ADMIN) && !player.hasPermission(BYPASS);
     }
@@ -389,6 +499,15 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     }
 
     void connect(Player player, String server) {
+        if (singleMode) { // one server: "moving" is a teleport
+            if (server.equalsIgnoreCase(getConfig().getString("lobby-server", "lobby"))) {
+                toLobby(player);
+            } else {
+                Campus c = campus(campusOf(player.getUniqueId()));
+                if (c != null) sendToCampus(player, c);
+            }
+            return;
+        }
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             DataOutputStream out = new DataOutputStream(bytes);
@@ -404,6 +523,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         ItemStack item = new ItemStack(Material.COMPASS);
         ItemMeta meta = item.getItemMeta();
         meta.displayName(msg("compass-name").decoration(TextDecoration.ITALIC, false));
+        meta.getPersistentDataContainer().set(menuKey, PersistentDataType.BYTE, (byte) 1);
         item.setItemMeta(meta);
         return item;
     }
@@ -451,6 +571,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                     campusOf.put(uuid, entry.campus());
                 }
                 if (lobbyMode) lobbyJoin(player, entry);
+                else if (singleMode) singleJoin(player, entry);
                 else survivalJoin(player, entry);
             });
         });
@@ -482,6 +603,99 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             player.sendMessage(msg("already", chosen)
                     .clickEvent(ClickEvent.runCommand("/play")));
         }
+    }
+
+    /**
+     * Single mode. Without a campus (or unverified): new players are taken to the lobby area; players who already
+     * played on this world stay where they are. Either way they get the menu compass and the menu opens.
+     */
+    private void singleJoin(Player player, CampusStore.Entry entry) {
+        Campus chosen = entry == null ? null : campus(entry.campus());
+        if (needsVerification(player) || chosen == null) {
+            if (!player.hasPlayedBefore() || needsVerification(player)) toLobby(player);
+            giveCompass(player);
+            lobbyJoin(player, entry);
+            return;
+        }
+        if (!entry.spawned() && nearSpawnPortals(player.getLocation())) player.sendMessage(msg("portal-hint", chosen));
+    }
+
+    // ---- single mode: the nether portals of the spawn lead to the player's campus
+
+    private final Set<UUID> portalBusy = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Within spawn-portal-radius blocks of the lobby spot: its nether portals are campus portals. */
+    boolean nearSpawnPortals(Location l) {
+        if (!singleMode || l == null) return false;
+        Location c = lobbyLocation();
+        int r = getConfig().getInt("spawn-portal-radius", 100);
+        return c != null && c.getWorld().equals(l.getWorld())
+                && Math.abs(l.getX() - c.getX()) <= r && Math.abs(l.getZ() - c.getZ()) <= r;
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onSpawnPortal(org.bukkit.event.player.PlayerMoveEvent event) {
+        Location to = event.getTo();
+        if (!singleMode || event.getFrom().getBlock().equals(to.getBlock())) return;
+        if (to.getBlock().getType() != Material.NETHER_PORTAL || !nearSpawnPortals(to)) return;
+        Player player = event.getPlayer();
+        if (!portalBusy.add(player.getUniqueId())) return;
+        UUID uuid = player.getUniqueId();
+        async(() -> {
+            CampusStore.Entry entry = null;
+            try {
+                entry = store.get(uuid);
+            } catch (SQLException e) {
+                getLogger().warning("Spawn portal: " + e.getMessage());
+            }
+            CampusStore.Entry e = entry;
+            sync(() -> {
+                Campus c = e == null ? null : campus(e.campus());
+                if (c == null || needsVerification(player)) {
+                    player.sendMessage(msg("portal-no-campus"));
+                    openMenu(player);
+                } else if (!e.spawned()) {
+                    sendToCampus(player, c); // first time: also makes the campus their respawn point
+                } else {
+                    spawnFor(c).thenAccept(loc -> {
+                        if (loc != null) sync(() -> player.teleportAsync(loc));
+                    });
+                }
+                Bukkit.getScheduler().runTaskLater(this, () -> portalBusy.remove(uuid), 60L);
+            });
+        });
+    }
+
+    /** The spawn's portals never lead to the Nether, for players or anything else. */
+    @EventHandler(ignoreCancelled = true)
+    public void onSpawnPortalTravel(org.bukkit.event.entity.EntityPortalEvent event) {
+        if (nearSpawnPortals(event.getFrom())) event.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onSpawnPortalTravel(org.bukkit.event.player.PlayerPortalEvent event) {
+        if (nearSpawnPortals(event.getFrom())) event.setCancelled(true);
+    }
+
+    /** Teleports to the campus spawn, makes it the respawn point, and records that the player started there. */
+    private void sendToCampus(Player player, Campus chosen) {
+        spawnFor(chosen).thenCompose(loc -> loc == null
+                        ? CompletableFuture.completedFuture(false)
+                        : player.teleportAsync(loc).thenApply(ok -> {
+                            if (ok) sync(() -> player.setRespawnLocation(loc, true));
+                            return ok;
+                        }))
+                .thenAccept(ok -> {
+                    if (!ok) return;
+                    sync(() -> player.sendMessage(msg("welcome", chosen)));
+                    async(() -> {
+                        try {
+                            store.markSpawned(player.getUniqueId());
+                        } catch (SQLException e) {
+                            getLogger().warning("markSpawned failed: " + e.getMessage());
+                        }
+                    });
+                });
     }
 
     private void survivalJoin(Player player, CampusStore.Entry entry) {
@@ -577,6 +791,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             if (before != null && before.getWorld() == now.getWorld()
                     && (before.distanceSquared(now) > 4 || Math.abs(before.getYaw() - now.getYaw()) > 10)) {
                 award(p, PointsLedger.Source.PLAYTIME, false);
+                if (coins != null) coins.activeMinute(p);
             }
         }
     }
@@ -609,7 +824,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         String old = season;
         season = next;
         getLogger().info("Season changed: " + old + " -> " + next);
-        if (lobbyMode && leaderboardOn) sync(this::refreshBoard);
+        if ((lobbyMode || singleMode) && leaderboardOn) sync(this::refreshBoard);
     }
 
     /** /campus season [set <name>]. The caller has checked the admin permission. */
@@ -657,8 +872,13 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         });
     }
 
+    /** A campus's points this season. Off the main thread (database). */
+    long campusPoints(String campus) throws SQLException {
+        return store.campusTotals(season).getOrDefault(campus, 0L);
+    }
+
     /** Ranking lines, best first. Must run off the main thread (database). */
-    private List<Component> rankingLines(int limit) throws SQLException {
+    List<Component> rankingLines(int limit) throws SQLException {
         List<String> ids = new ArrayList<>();
         for (Campus c : campuses) ids.add(c.id());
         List<PointsLedger.Row> rows = PointsLedger.rank(ids, store.campusTotals(season), store.campusMembers(),
@@ -709,7 +929,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     /** Lobby: (re)creates the floating ranking where an admin placed it, and updates its text. */
     private void refreshBoard() {
-        if (!lobbyMode || !leaderboardOn || !spawns.isSet("board.world")) return;
+        if ((!lobbyMode && !singleMode) || !leaderboardOn || !spawns.isSet("board.world")) return;
         World world = Bukkit.getWorld(spawns.getString("board.world", "world"));
         if (world == null) return;
         Location at = new Location(world, spawns.getDouble("board.x"), spawns.getDouble("board.y"),
@@ -741,7 +961,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     @EventHandler(ignoreCancelled = true) // a muted player's message is already cancelled by Moderation
     public void onChat(AsyncChatEvent event) {
         Player player = event.getPlayer();
-        if (lobbyMode && needsVerification(player)) {
+        if ((lobbyMode || singleMode) && needsVerification(player)) {
             event.setCancelled(true);
             player.sendMessage(msg("verify-chat"));
             return;
@@ -776,6 +996,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
      * later (lobby down, proxy message lost), they are kicked rather than left playing.
      */
     private void sendBackOrKick(Player player) {
+        if (singleMode) {
+            toLobby(player);
+            return;
+        }
         connect(player, getConfig().getString("lobby-server", "lobby"));
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (player.isOnline()) player.kick(msg("sent-back-failed"));
@@ -784,10 +1008,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onInteract(PlayerInteractEvent event) {
-        if (!lobbyMode || event.getHand() != EquipmentSlot.HAND) return;
+        if ((!lobbyMode && !singleMode) || event.getHand() != EquipmentSlot.HAND) return;
         if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         ItemStack item = event.getItem();
-        if (item == null || item.getType() != Material.COMPASS) return;
+        if (!isMenuCompass(item)) return;
         event.setCancelled(true);
         if (needsVerification(event.getPlayer())) promptVerification(event.getPlayer());
         else openMenu(event.getPlayer());
@@ -803,7 +1027,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                     || event.getClickedInventory() != event.getView().getTopInventory()) return;
             String id = item.getItemMeta().getPersistentDataContainer().get(campusKey, PersistentDataType.STRING);
             if (id != null) choose(player, id);
-        } else if (lobbyMode && !player.hasPermission(ADMIN)) {
+        } else if (lobbyRules(player) && !player.hasPermission(ADMIN)) {
             event.setCancelled(true);
         }
     }
@@ -811,19 +1035,46 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
         if (event.getView().getTopInventory().getHolder() instanceof Menu
-                || (lobbyMode && !event.getWhoClicked().hasPermission(ADMIN))) {
+                || (lobbyRules(event.getWhoClicked()) && !event.getWhoClicked().hasPermission(ADMIN))) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler
     public void onDrop(PlayerDropItemEvent event) {
-        if (lobbyMode && !event.getPlayer().hasPermission(ADMIN)) event.setCancelled(true);
+        if (isMenuCompass(event.getItemDrop().getItemStack())
+                || (lobbyRules(event.getPlayer()) && !event.getPlayer().hasPermission(ADMIN))) event.setCancelled(true);
     }
 
     @EventHandler
     public void onSwapHands(PlayerSwapHandItemsEvent event) {
-        if (lobbyMode && !event.getPlayer().hasPermission(ADMIN)) event.setCancelled(true);
+        if (lobbyRules(event.getPlayer()) && !event.getPlayer().hasPermission(ADMIN)) event.setCancelled(true);
+    }
+
+    /** Single mode: nobody takes damage in the lobby area and no monster spawns there. */
+    @EventHandler(ignoreCancelled = true)
+    public void onLobbyDamage(EntityDamageEvent event) {
+        if (singleMode && event.getEntity() instanceof Player && inLobbyArea(event.getEntity().getLocation())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onLobbySpawn(CreatureSpawnEvent event) {
+        if (singleMode && event.getSpawnReason() == CreatureSpawnEvent.SpawnReason.NATURAL
+                && inLobbyArea(event.getLocation())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** Single mode with verification on: an unverified player cannot leave the lobby area. */
+    @EventHandler(ignoreCancelled = true)
+    public void onLeaveLobby(PlayerMoveEvent event) {
+        if (!singleMode || !verifyEnabled || !event.hasChangedBlock()) return;
+        if (needsVerification(event.getPlayer()) && !inLobbyArea(event.getTo())) {
+            event.setCancelled(true);
+            if (!inLobbyArea(event.getFrom())) toLobby(event.getPlayer());
+        }
     }
 
     private void choose(Player player, String id) {
@@ -850,10 +1101,26 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 }
                 store.setCampus(uuid, player.getName(), chosen.id(), false);
                 campusOf.put(uuid, chosen.id());
+                if (coins != null) coins.welcomeIfNew(player);
                 sync(() -> {
                     player.closeInventory();
                     player.sendMessage(msg("chosen", chosen));
-                    connect(player, getConfig().getString("survival-server", "survival"));
+                    if (!singleMode) {
+                        connect(player, getConfig().getString("survival-server", "survival"));
+                        return;
+                    }
+                    takeCompass(player);
+                    if (nearSpawnPortals(player.getLocation())) {
+                        player.sendMessage(msg("portal-hint", chosen)); // they walk into a spawn portal
+                    } else { // already out in the world: keep their place, they start from here
+                        async(() -> {
+                            try {
+                                store.markSpawned(uuid);
+                            } catch (SQLException e) {
+                                getLogger().warning("markSpawned failed: " + e.getMessage());
+                            }
+                        });
+                    }
                 });
             } catch (SQLException e) {
                 getLogger().warning("choose failed: " + e.getMessage());
@@ -865,6 +1132,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     // ---------------------------------------------------------------- spawn zones
 
     private int[] ringPoint(Campus campus) {
+        org.bukkit.configuration.ConfigurationSection fixedSpawn = section("territories.fixed." + campus.id());
+        if (fixedSpawn != null && fixedSpawn.isSet("spawn-x")) {
+            return new int[] {fixedSpawn.getInt("spawn-x"), fixedSpawn.getInt("spawn-z")};
+        }
+        int[] territory = territories == null ? null : territories.center(campus.id());
+        if (territory != null) return territory;
         int index = campuses.indexOf(campus);
         double radius = getConfig().getDouble("spawn-ring-radius", 2000);
         double angle = 2 * Math.PI * index / Math.max(1, campuses.size());
@@ -879,29 +1152,70 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 double a = k * Math.PI / 4;
                 int x = rx + (int) Math.round(r * Math.cos(a));
                 int z = rz + (int) Math.round(r * Math.sin(a));
-                int lo = Integer.MAX_VALUE;
-                int hi = Integer.MIN_VALUE;
-                boolean dry = true;
-                for (int[] o : new int[][] {{0, 0}, {-26, -26}, {26, -26}, {-26, 26}, {26, 26}}) {
-                    int y = world.getHighestBlockYAt(x + o[0], z + o[1], HeightMap.MOTION_BLOCKING_NO_LEAVES);
-                    if (world.getBlockAt(x + o[0], y, z + o[1]).isLiquid() || y < 63) dry = false;
-                    lo = Math.min(lo, y);
-                    hi = Math.max(hi, y);
-                }
-                if (dry && hi - lo <= 8) {
-                    return new int[] {x, z, world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES)};
-                }
+                int[] land = landAt(world, x, z, 26);
+                if (land != null) return land;
             }
         }
         return null;
     }
 
+    /** {x, z, groundY} if the square of half-size {@code half} around x/z is dry and roughly flat, else null. */
+    private int[] landAt(World world, int x, int z, int half) {
+        int lo = Integer.MAX_VALUE;
+        int hi = Integer.MIN_VALUE;
+        for (int[] o : new int[][] {{0, 0}, {-half, -half}, {half, -half}, {-half, half}, {half, half}}) {
+            int y = world.getHighestBlockYAt(x + o[0], z + o[1], HeightMap.MOTION_BLOCKING_NO_LEAVES);
+            if (world.getBlockAt(x + o[0], y, z + o[1]).isLiquid() || y < 63) return null;
+            lo = Math.min(lo, y);
+            hi = Math.max(hi, y);
+        }
+        return hi - lo <= Math.max(2, half / 3)
+                ? new int[] {x, z, world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES)} : null;
+    }
+
+    /**
+     * Same search as findLand, for a small pad, without freezing the server: the chunks of each search ring are loaded
+     * (or generated) in the background first, then checked on the main thread. Calls {@code done} with null if none.
+     */
+    private void findPadLandAsync(World world, int rx, int rz, int r, java.util.function.Consumer<int[]> done) {
+        if (r > getConfig().getInt("zone-search-radius", 800)) {
+            done.accept(null);
+            return;
+        }
+        List<int[]> points = new ArrayList<>();
+        for (int k = 0; k < (r == 0 ? 1 : 8); k++) {
+            double a = k * Math.PI / 4;
+            points.add(new int[] {rx + (int) Math.round(r * Math.cos(a)), rz + (int) Math.round(r * Math.sin(a))});
+        }
+        List<CompletableFuture<?>> loads = new ArrayList<>();
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        for (int[] pt : points) {
+            for (int[] o : new int[][] {{0, 0}, {-4, -4}, {4, -4}, {-4, 4}, {4, 4}}) {
+                int cx = (pt[0] + o[0]) >> 4;
+                int cz = (pt[1] + o[1]) >> 4;
+                if (seen.add(((long) cx << 32) ^ (cz & 0xffffffffL))) loads.add(world.getChunkAtAsync(cx, cz));
+            }
+        }
+        CompletableFuture.allOf(loads.toArray(new CompletableFuture[0])).whenComplete((ok, err) -> sync(() -> {
+            for (int[] pt : points) {
+                int[] land = landAt(world, pt[0], pt[1], 4);
+                if (land != null) {
+                    done.accept(land);
+                    return;
+                }
+            }
+            findPadLandAsync(world, rx, rz, r + 80, done);
+        }));
+    }
+
     /** True where blocks must not be edited: the whole lobby, and every campus spawn island plus a margin. */
     boolean isProtected(Location l) {
         if (lobbyMode) return true;
+        if (inLobbyArea(l)) return true;
         if (!l.getWorld().getName().equals(getConfig().getString("spawn-world", "world"))) return false;
         List<Integer> crop = getConfig().getIntegerList("zone-crop");
-        int half = (crop.size() == 6 ? Math.max(crop.get(3) - crop.get(0), crop.get(5) - crop.get(2)) / 2 + 1 : 26)
+        int half = singleMode ? getConfig().getInt("marker-protect-radius", 8)
+                : (crop.size() == 6 ? Math.max(crop.get(3) - crop.get(0), crop.get(5) - crop.get(2)) / 2 + 1 : 26)
                 + getConfig().getInt("zone-protect-margin", 8);
         for (Campus c : campuses) {
             String zone = "zones." + c.id();
@@ -912,6 +1226,65 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             }
         }
         return false;
+    }
+
+    /** Lays a 3x3 pad of red concrete on the ground at x/z (vegetation above it cleared). */
+    private void placePad(World world, int x, int y, int z) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                world.getBlockAt(x + dx, y, z + dz).setType(Material.RED_CONCRETE);
+                for (int up = 1; up <= 3; up++) world.getBlockAt(x + dx, y + up, z + dz).setType(Material.AIR);
+            }
+        }
+    }
+
+    /**
+     * Marks a campus spawn with a red pad; players arrive on the pad. With {@code here} (an admin standing in the
+     * world), the pad goes under their feet. Otherwise flat land is searched near the campus ring point in the
+     * background, then {@code next} runs (used to mark several campuses one after another).
+     */
+    private void markZone(CommandSender sender, Campus campus, Location here, Runnable next) {
+        World world = here != null ? here.getWorld() : Bukkit.getWorld(getConfig().getString("spawn-world", "world"));
+        if (world == null) {
+            sender.sendMessage("spawn-world not found.");
+            if (next != null) next.run();
+            return;
+        }
+        java.util.function.Consumer<int[]> place = land -> {
+            if (land == null) {
+                sender.sendMessage("No flat land found near the ring point of " + campus.id()
+                        + ": stand where it should be and run /campus mark " + campus.id() + " here.");
+            } else {
+                placePad(world, land[0], land[2], land[1]);
+                String path = "zones." + campus.id();
+                spawns.set(path + ".x", land[0]);
+                spawns.set(path + ".z", land[1]);
+                spawns.set(path + ".y", land[2]);
+                try {
+                    spawns.save(spawnsFile);
+                    audit(sender, "marked the spawn of " + campus.id() + " at " + land[0] + " " + land[2] + " " + land[1]);
+                    sender.sendMessage("Marked " + campus.id() + " at x " + land[0] + ", y " + land[2] + ", z " + land[1] + ".");
+                } catch (IOException e) {
+                    sender.sendMessage("Could not save spawns.yml: " + e.getMessage());
+                }
+            }
+            if (next != null) Bukkit.getScheduler().runTaskLater(this, next, 40L); // breathe between campuses
+        };
+        if (here != null) {
+            place.accept(new int[] {here.getBlockX(), here.getBlockZ(), here.getBlockY() - 1});
+            return;
+        }
+        int[] ring = ringPoint(campus);
+        sender.sendMessage("Looking for flat land for " + campus.id() + " near " + ring[0] + " " + ring[1] + "...");
+        findPadLandAsync(world, ring[0], ring[1], 0, place);
+    }
+
+    private void markAll(CommandSender sender, int i) {
+        if (i >= campuses.size()) {
+            sender.sendMessage("All campus pads done.");
+            return;
+        }
+        markZone(sender, campuses.get(i), null, () -> markAll(sender, i + 1));
     }
 
     private void pasteZone(CommandSender sender, Campus campus) {
@@ -991,7 +1364,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     // ---------------------------------------------------------------- commands
 
     private void verifyCommand(Player player, String[] args) {
-        if (!lobbyMode) {
+        if (!lobbyMode && !singleMode) {
             player.sendMessage(msg("verify-lobby-only"));
             return;
         }
@@ -1085,7 +1458,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         }
         if (command.getName().equalsIgnoreCase("play")) {
             if (!(sender instanceof Player player)) return true;
-            if (!lobbyMode) {
+            if (!lobbyMode && !singleMode) {
                 player.sendMessage(Component.text("Use /play in the lobby."));
                 return true;
             }
@@ -1111,11 +1484,11 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         }
 
         if (args.length == 0) {
-            if (sender instanceof Player player && lobbyMode) {
+            if (sender instanceof Player player && (lobbyMode || singleMode)) {
                 if (needsVerification(player)) promptVerification(player);
                 else openMenu(player);
             }
-            else sender.sendMessage("Usage: /campus [setspawn <id> | set <player> <id> | reload]");
+            else sender.sendMessage("Usage: /campus [setspawn <id> | set <player> <id> | setlobby | mark <id|all> | reload]");
             return true;
         }
         if (!sender.hasPermission(ADMIN)) {
@@ -1175,6 +1548,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                     }
                 });
             }
+            case "coins" -> {
+                if (coins == null) sender.sendMessage("Ycoins are not enabled here.");
+                else coins.adjust(sender, args);
+            }
             case "points" -> {
                 Campus c = args.length < 3 ? null : campus(args[1]);
                 long amount;
@@ -1204,8 +1581,57 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             }
             case "event" -> events.admin(sender, args);
             case "season" -> seasonCommand(sender, args);
+            case "setlobby" -> {
+                if (!(sender instanceof Player player) || !singleMode) {
+                    sender.sendMessage("Run /campus setlobby in game, standing where the lobby should be (mode: single).");
+                    return true;
+                }
+                Location l = player.getLocation();
+                spawns.set("lobby.world", l.getWorld().getName());
+                spawns.set("lobby.x", l.getBlockX() + 0.5);
+                spawns.set("lobby.y", (double) l.getBlockY());
+                spawns.set("lobby.z", l.getBlockZ() + 0.5);
+                spawns.set("lobby.yaw", (double) l.getYaw());
+                try {
+                    spawns.save(spawnsFile);
+                } catch (IOException e) {
+                    sender.sendMessage("Could not save spawns.yml: " + e.getMessage());
+                    return true;
+                }
+                placePad(l.getWorld(), l.getBlockX(), l.getBlockY() - 1, l.getBlockZ());
+                audit(sender, "set the lobby at " + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ());
+                sender.sendMessage("Lobby set here (red pad). Protected within " + getConfig().getInt("lobby-radius", 16)
+                        + " blocks.");
+            }
+            case "territories" -> {
+                if (territories == null) sender.sendMessage("Territories only exist on the survival world.");
+                else territories.command(sender, args);
+            }
+            case "mark" -> {
+                if (!singleMode) {
+                    sender.sendMessage("/campus mark is for mode: single.");
+                    return true;
+                }
+                if (args.length < 2) {
+                    sender.sendMessage("Usage: /campus mark <id|all> [here]");
+                    return true;
+                }
+                boolean here = args.length > 2 && args[2].equalsIgnoreCase("here");
+                if (here && !(sender instanceof Player)) {
+                    sender.sendMessage("'here' needs a player standing at the spot.");
+                    return true;
+                }
+                if (args[1].equalsIgnoreCase("all")) {
+                    if (here) sender.sendMessage("'here' marks one campus at a time.");
+                    else markAll(sender, 0);
+                } else {
+                    Campus c = campus(args[1].toLowerCase());
+                    if (c == null) sender.sendMessage("Unknown campus.");
+                    else markZone(sender, c, here ? ((Player) sender).getLocation() : null, null);
+                }
+            }
             case "board" -> {
-                if (!(sender instanceof Player player) || !lobbyMode) {
+                if (!(sender instanceof Player player) || (!lobbyMode && !singleMode)) {
                     sender.sendMessage("Run /campus board in game, in the lobby, where the ranking should float.");
                     return true;
                 }

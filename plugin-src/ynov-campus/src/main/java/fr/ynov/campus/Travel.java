@@ -3,7 +3,9 @@ package fr.ynov.campus;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -29,7 +31,7 @@ import org.bukkit.scheduler.BukkitTask;
  */
 final class Travel implements Listener, CommandExecutor {
 
-    private record Pending(BukkitTask task, Location start) {}
+    private record Pending(BukkitTask task, Location start, boolean cooled) {}
 
     private final YnovCampusPlugin plugin;
     private final RateLimiter cooldown;
@@ -82,6 +84,16 @@ final class Travel implements Listener, CommandExecutor {
     }
 
     private void start(Player player, Campus target) {
+        go(player, target.name(), () -> plugin.spawnFor(target), true, "travel-arrived");
+    }
+
+    /**
+     * Teleports after the warm-up (stand still, no damage), refused right after PvP. {@code where} is asked at the end
+     * of the warm-up, so a moving target (another player) is followed. {@code useCooldown}: counts against the
+     * /hub-/visit cooldown. Moderators skip the cooldown, not the warm-up.
+     */
+    void go(Player player, String place, Supplier<CompletableFuture<Location>> where, boolean useCooldown,
+            String arrivedKey) {
         UUID id = player.getUniqueId();
         if (pending.containsKey(id)) {
             player.sendMessage(plugin.msg("travel-already"));
@@ -92,39 +104,39 @@ final class Travel implements Listener, CommandExecutor {
             player.sendMessage(plugin.msg("travel-in-combat"));
             return;
         }
-        long wait = player.hasPermission(Moderation.MOD) ? 0 : cooldown.tryAcquire(id);
+        boolean cooled = useCooldown && !player.hasPermission(Moderation.MOD);
+        long wait = cooled ? cooldown.tryAcquire(id) : 0;
         if (wait > 0) {
             player.sendMessage(plugin.msg("travel-cooldown", "time", Durations.human(wait)));
             return;
         }
-        player.sendMessage(plugin.msg("travel-warmup", "campus", target.name(),
-                "seconds", String.valueOf(warmupTicks / 20)));
+        player.sendMessage(plugin.msg("travel-warmup", "campus", place, "seconds", String.valueOf(warmupTicks / 20)));
         BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, () -> {
             pending.remove(id);
             if (!player.isOnline() || player.isDead()) {
-                cooldown.undo(id);
+                if (cooled) cooldown.undo(id);
                 return;
             }
-            plugin.spawnFor(target).thenAccept(loc -> {
+            where.get().thenAccept(loc -> {
                 if (loc == null) {
-                    cooldown.undo(id);
+                    if (cooled) cooldown.undo(id);
                     plugin.sync(() -> player.sendMessage(plugin.msg("error")));
                     return;
                 }
-                player.teleportAsync(loc).thenAccept(ok -> plugin.sync(() -> {
-                    if (ok) player.sendMessage(plugin.msg("travel-arrived", "campus", target.name()));
-                    else cooldown.undo(id);
-                }));
+                plugin.sync(() -> player.teleportAsync(loc).thenAccept(ok -> plugin.sync(() -> {
+                    if (ok) player.sendMessage(plugin.msg(arrivedKey, "campus", place, "place", place));
+                    else if (cooled) cooldown.undo(id);
+                })));
             });
         }, warmupTicks);
-        pending.put(id, new Pending(task, player.getLocation()));
+        pending.put(id, new Pending(task, player.getLocation(), cooled));
     }
 
     private void cancel(Player player, String reason) {
         Pending p = pending.remove(player.getUniqueId());
         if (p == null) return;
         p.task().cancel();
-        cooldown.undo(player.getUniqueId());
+        if (p.cooled()) cooldown.undo(player.getUniqueId());
         player.sendMessage(plugin.msg(reason));
     }
 
@@ -169,7 +181,7 @@ final class Travel implements Listener, CommandExecutor {
         Pending p = pending.remove(event.getPlayer().getUniqueId());
         if (p != null) {
             p.task().cancel();
-            cooldown.undo(event.getPlayer().getUniqueId());
+            if (p.cooled()) cooldown.undo(event.getPlayer().getUniqueId());
         }
         // lastPvp is kept: leaving and rejoining must not clear the combat tag.
     }

@@ -1,0 +1,66 @@
+package fr.ynov.campus;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/** Tests for territory placement and ownership. Run with ./test.sh. */
+public final class TerritoryLayoutTest {
+
+    private static int failures;
+
+    private static void check(String name, boolean ok) {
+        System.out.println((ok ? "PASS" : "FAIL") + " - " + name);
+        if (!ok) failures++;
+    }
+
+    public static void main(String[] args) {
+        TerritoryLayout.Rules r = new TerritoryLayout.Rules(2000, 1000, 16, -116, 300, 2500, 9000, 0.8, 4000);
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < 13; i++) ids.add("c" + i);
+        ids.add("bordeaux");
+        Map<String, int[]> fixed = Map.of("bordeaux", new int[] {-1014, -86});
+        // Ocean everywhere x > 6000: no territory may end up there.
+        TerritoryLayout.Land land = (x, z) -> x <= 6000;
+        Map<String, int[]> placed = TerritoryLayout.place(ids, fixed, 42L, r, land);
+
+        check("all 14 placed", !placed.containsKey("!failed") && placed.size() == 14);
+        check("fixed campus kept", placed.get("bordeaux")[0] == -1014 && placed.get("bordeaux")[1] == -86);
+        boolean apart = true;
+        List<int[]> all = new ArrayList<>(placed.values());
+        for (int i = 0; i < all.size(); i++)
+            for (int j = i + 1; j < all.size(); j++) apart &= !TerritoryLayout.tooClose(all.get(i), all.get(j), r);
+        check("no two territories within the gap", apart);
+        boolean onLand = true;
+        for (Map.Entry<String, int[]> e : placed.entrySet()) {
+            if (!fixed.containsKey(e.getKey())) onLand &= TerritoryLayout.landShare(e.getValue()[0], e.getValue()[1], r, land) >= 0.8;
+        }
+        check("random territories are mostly land", onLand);
+        boolean distance = true;
+        for (Map.Entry<String, int[]> e : placed.entrySet()) {
+            if (fixed.containsKey(e.getKey())) continue;
+            double d = Math.hypot(e.getValue()[0] - 16, e.getValue()[1] + 116);
+            distance &= d >= 2499 && d <= 9001;
+        }
+        check("random territories between min and max distance", distance);
+        Map<String, int[]> again = TerritoryLayout.place(ids, fixed, 42L, r, land);
+        boolean same = true;
+        for (String id : ids) same &= again.get(id)[0] == placed.get(id)[0] && again.get(id)[1] == placed.get(id)[1];
+        check("same seed, same layout", same);
+
+        check("Bordeaux owns its square", "bordeaux".equals(TerritoryLayout.owner(placed, r, -1500, 0)));
+        check("hub circle is free (shop)", TerritoryLayout.owner(placed, r, 16, -116) == null);
+        check("hub circle is free (Bordeaux pad)", TerritoryLayout.owner(placed, r, -64, -86) == null);
+        check("Bordeaux land just outside the hub circle", "bordeaux".equals(TerritoryLayout.owner(placed, r, -300, -116)));
+        check("west edge inclusive, east edge exclusive",
+                "bordeaux".equals(TerritoryLayout.owner(placed, r, -2014, 0)) && TerritoryLayout.owner(placed, r, -2015, 0) == null);
+        check("far away is free", TerritoryLayout.owner(placed, r, 50_000, 50_000) == null);
+
+        TerritoryLayout.Rules tight = new TerritoryLayout.Rules(2000, 1000, 0, 0, 300, 2500, 3000, 0.8, 200);
+        check("reports what it cannot place", TerritoryLayout.place(ids, Map.of(), 1L, tight, (x, z) -> true)
+                .containsKey("!failed"));
+
+        System.out.println(failures == 0 ? "ALL PASSED" : failures + " FAILED");
+        if (failures > 0) System.exit(1);
+    }
+}

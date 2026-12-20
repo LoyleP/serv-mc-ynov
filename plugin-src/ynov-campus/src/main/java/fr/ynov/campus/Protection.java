@@ -33,7 +33,60 @@ final class Protection implements Listener {
     }
 
     private boolean blocked(Player player, org.bukkit.Location where) {
-        return !player.hasPermission(BUILD) && plugin.isProtected(where);
+        if (player.hasPermission(BUILD)) return false;
+        if (plugin.isProtected(where)) return true;
+        Territories t = plugin.territories();
+        return t != null && t.denies(player, where);
+    }
+
+    /** Territory owning a spot, or "" for free land. */
+    private String owner(org.bukkit.Location l) {
+        Territories t = plugin.territories();
+        String o = t == null ? null : t.ownerAt(l);
+        return o == null ? "" : o;
+    }
+
+    /** True if something at "from" would change a block at "to" in another campus's territory. */
+    private boolean crosses(org.bukkit.Location from, org.bukkit.Location to) {
+        String target = owner(to);
+        return !target.isEmpty() && !target.equals(owner(from));
+    }
+
+    /** Doors, chests, buttons, levers, furnaces...: only the territory's campus can use them. */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onUse(PlayerInteractEvent e) {
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.getClickedBlock() == null) return;
+        if (!e.getClickedBlock().getType().isInteractable()) return;
+        Territories t = plugin.territories();
+        if (t != null && !e.getPlayer().hasPermission(BUILD) && t.denies(e.getPlayer(), e.getClickedBlock().getLocation())) {
+            e.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+            if (e.getAction() == Action.RIGHT_CLICK_BLOCK) e.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+        }
+    }
+
+    /** Item frames, armor stands and animals in another campus's territory are off limits too. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onUseEntity(org.bukkit.event.player.PlayerInteractEntityEvent e) {
+        if ((e.getRightClicked() instanceof org.bukkit.entity.ItemFrame
+                || e.getRightClicked() instanceof org.bukkit.entity.ArmorStand)
+                && blocked(e.getPlayer(), e.getRightClicked().getLocation())) {
+            e.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onArmorStand(org.bukkit.event.player.PlayerArmorStandManipulateEvent e) {
+        if (blocked(e.getPlayer(), e.getRightClicked().getLocation())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onHurtEntity(org.bukkit.event.entity.EntityDamageByEntityEvent e) {
+        if (e.getEntity() instanceof Player || e.getEntity() instanceof org.bukkit.entity.Monster) return;
+        Player p = e.getDamager() instanceof Player d ? d
+                : e.getDamager() instanceof org.bukkit.entity.Projectile pr && pr.getShooter() instanceof Player s ? s : null;
+        if (p == null) return;
+        Territories t = plugin.territories();
+        if (t != null && !p.hasPermission(BUILD) && t.denies(p, e.getEntity().getLocation())) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -71,12 +124,13 @@ final class Protection implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent e) {
-        e.blockList().removeIf(b -> plugin.isProtected(b.getLocation()));
+        e.blockList().removeIf(b -> plugin.isProtected(b.getLocation()) || crosses(e.getLocation(), b.getLocation()));
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent e) {
-        e.blockList().removeIf(b -> plugin.isProtected(b.getLocation()));
+        e.blockList().removeIf(b -> plugin.isProtected(b.getLocation())
+                || crosses(e.getBlock().getLocation(), b.getLocation()));
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -92,7 +146,8 @@ final class Protection implements Listener {
     /** Lava or water poured just outside must not flow into a protected area. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onFlow(BlockFromToEvent e) {
-        if (plugin.isProtected(e.getToBlock().getLocation()) && !plugin.isProtected(e.getBlock().getLocation())) {
+        if ((plugin.isProtected(e.getToBlock().getLocation()) && !plugin.isProtected(e.getBlock().getLocation()))
+                || crosses(e.getBlock().getLocation(), e.getToBlock().getLocation())) {
             e.setCancelled(true);
         }
     }
@@ -100,6 +155,17 @@ final class Protection implements Listener {
     /** A piston outside must not push blocks into, or pull blocks out of, a protected area. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPistonExtend(BlockPistonExtendEvent e) {
+        org.bukkit.Location from = e.getBlock().getLocation();
+        if (crosses(from, e.getBlock().getRelative(e.getDirection()).getLocation())) {
+            e.setCancelled(true);
+            return;
+        }
+        for (org.bukkit.block.Block b : e.getBlocks()) {
+            if (crosses(from, b.getLocation()) || crosses(from, b.getRelative(e.getDirection()).getLocation())) {
+                e.setCancelled(true);
+                return;
+            }
+        }
         if (plugin.isProtected(e.getBlock().getLocation())) return; // placed by staff inside: their business
         if (plugin.isProtected(e.getBlock().getRelative(e.getDirection()).getLocation())) {
             e.setCancelled(true);
@@ -115,6 +181,12 @@ final class Protection implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPistonRetract(BlockPistonRetractEvent e) {
+        for (org.bukkit.block.Block b : e.getBlocks()) {
+            if (crosses(e.getBlock().getLocation(), b.getLocation())) {
+                e.setCancelled(true);
+                return;
+            }
+        }
         if (plugin.isProtected(e.getBlock().getLocation())) return;
         for (org.bukkit.block.Block b : e.getBlocks()) {
             if (plugin.isProtected(b.getLocation())) {
@@ -127,6 +199,11 @@ final class Protection implements Listener {
     /** A dispenser outside must not throw lava, fire or TNT into a protected area. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDispense(BlockDispenseEvent e) {
+        if (e.getBlock().getBlockData() instanceof org.bukkit.block.data.Directional dd
+                && crosses(e.getBlock().getLocation(), e.getBlock().getRelative(dd.getFacing()).getLocation())) {
+            e.setCancelled(true);
+            return;
+        }
         if (plugin.isProtected(e.getBlock().getLocation())) return;
         if (e.getBlock().getBlockData() instanceof org.bukkit.block.data.Directional d
                 && plugin.isProtected(e.getBlock().getRelative(d.getFacing()).getLocation())) {
@@ -136,6 +213,10 @@ final class Protection implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onIgnite(BlockIgniteEvent e) {
+        if (e.getPlayer() != null && blocked(e.getPlayer(), e.getBlock().getLocation())) {
+            e.setCancelled(true);
+            return;
+        }
         if (plugin.isProtected(e.getBlock().getLocation())
                 && (e.getPlayer() == null || !e.getPlayer().hasPermission(BUILD))) {
             e.setCancelled(true);
