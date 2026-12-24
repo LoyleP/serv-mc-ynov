@@ -203,7 +203,7 @@ final class CampusEvents implements Listener, CommandExecutor {
                                     NamedTextColor.WHITE), Sound.EVENT_RAID_HORN, Sound.BLOCK_BELL_USE);
                 });
                 if (plugin.getConfig().getBoolean("discord.events", true)) {
-                    plugin.discord("\uD83C\uDFC1 **\u00C9v\u00E9nement inter-campus : " + DiscordWebhook.escape(d.title())
+                    plugin.announce("\uD83C\uDFC1 **\u00C9v\u00E9nement inter-campus : " + DiscordWebhook.escape(d.title())
                             + "** \u2014 " + DiscordWebhook.escape(goal(d)) + ", jusqu'au " + date(d.end()) + ".");
                 }
             }
@@ -365,7 +365,7 @@ final class CampusEvents implements Listener, CommandExecutor {
                             Sound.ENTITY_FIREWORK_ROCKET_TWINKLE);
                 });
                 if (plugin.getConfig().getBoolean("discord.events", true)) {
-                    plugin.discord("\uD83C\uDFC6 **Fin de l'\u00E9v\u00E9nement " + DiscordWebhook.escape(d.title())
+                    plugin.announce("\uD83C\uDFC6 **Fin de l'\u00E9v\u00E9nement " + DiscordWebhook.escape(d.title())
                             + "** : " + DiscordWebhook.escape(s));
                 }
             }

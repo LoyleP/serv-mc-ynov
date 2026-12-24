@@ -370,9 +370,11 @@ final class Territories implements Listener, CommandExecutor {
         }
         if (hasMap(p)) {
             p.sendMessage(Component.text("Tu as déjà la carte des campus dans ton inventaire.", NamedTextColor.GRAY));
+            plugin.onboardStep(p, Onboarding.MAP);
             return true;
         }
         giveMap(p);
+        plugin.onboardStep(p, Onboarding.MAP);
         return true;
     }
 

@@ -37,7 +37,7 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 final class Teleports implements Listener, CommandExecutor, TabCompleter {
 
     static final List<String> COMMANDS = List.of("sethome", "home", "delhome", "homes", "tpa", "tpahere", "tpaccept",
-            "tpdeny", "back", "spawn");
+            "tpdeny", "back", "hub");
     private static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,16}");
 
     /** A pending request, stored under the player who must answer. {@code here}: the target comes to the sender. */
@@ -83,7 +83,7 @@ final class Teleports implements Listener, CommandExecutor, TabCompleter {
             case "tpaccept" -> answer(player, true);
             case "tpdeny" -> answer(player, false);
             case "back" -> back(player);
-            case "spawn" -> {
+            case "hub" -> {
                 Location lobby = plugin.singleMode() ? plugin.lobbyLocation() : null;
                 if (lobby == null) player.sendMessage(plugin.msg("home-no-spawn"));
                 else travel.go(player, "le spawn", () -> CompletableFuture.completedFuture(lobby), false,

@@ -22,6 +22,8 @@ final class CoinStore {
     static final String BUY = "buy";
     static final String SELL = "sell";
     static final String EARN = "earn";
+    static final String MARKET_BUY = "market-buy";
+    static final String MARKET_SALE = "market-sale";
 
     enum Purchase { OK, NOT_ENOUGH, LIMIT }
 
@@ -53,6 +55,22 @@ final class CoinStore {
         if (text == null || !text.matches("\\d{1,7}")) return -1;
         long v = Long.parseLong(text);
         return v >= 1 && v <= MAX_PAY ? v : -1;
+    }
+
+    record Rich(UUID uuid, String name, long coins) {}
+
+    /** The richest players, best first (name from the campus table, null if unknown). */
+    java.util.List<Rich> richest(int limit) throws SQLException {
+        java.util.List<Rich> out = new java.util.ArrayList<>();
+        try (Connection c = stores.get().connection();
+             PreparedStatement ps = c.prepareStatement("SELECT b.uuid, p.name, b.coins FROM coin_balances b "
+                     + "LEFT JOIN campus_players p ON p.uuid = b.uuid ORDER BY b.coins DESC LIMIT ?")) {
+            ps.setInt(1, limit);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) out.add(new Rich(UUID.fromString(rs.getString(1)), rs.getString(2), rs.getLong(3)));
+            }
+        }
+        return out;
     }
 
     long balance(UUID uuid) throws SQLException {
@@ -243,7 +261,7 @@ final class CoinStore {
         }
     }
 
-    private static boolean debit(Connection c, UUID uuid, long coins) throws SQLException {
+    static boolean debit(Connection c, UUID uuid, long coins) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE coin_balances SET coins = coins - ? WHERE uuid = ? AND coins >= ?")) {
             ps.setLong(1, coins);
@@ -253,7 +271,7 @@ final class CoinStore {
         }
     }
 
-    private static void credit(Connection c, UUID uuid, long coins) throws SQLException {
+    static void credit(Connection c, UUID uuid, long coins) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("UPDATE coin_balances SET coins = coins + ? WHERE uuid = ?")) {
             ps.setLong(1, coins);
             ps.setString(2, uuid.toString());
@@ -266,7 +284,7 @@ final class CoinStore {
         }
     }
 
-    private static void log(Connection c, UUID uuid, String kind, String item, int amount, long coins, String other)
+    static void log(Connection c, UUID uuid, String kind, String item, int amount, long coins, String other)
             throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("INSERT INTO coin_log (uuid, kind, item, amount, coins, other, at) "
                 + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {

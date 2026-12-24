@@ -29,7 +29,7 @@ import org.bukkit.scheduler.BukkitTask;
  * a warm-up standing still (no escaping a fight or a fall), refused right after PvP, and no PvP on the islands so
  * nobody can camp arrivals.
  */
-final class Travel implements Listener, CommandExecutor {
+final class Travel implements Listener, CommandExecutor, org.bukkit.command.TabCompleter {
 
     private record Pending(BukkitTask task, Location start, boolean cooled) {}
 
@@ -60,7 +60,7 @@ final class Travel implements Listener, CommandExecutor {
         }
         String own = plugin.campusOf(player.getUniqueId());
         Campus target;
-        if (command.getName().equalsIgnoreCase("hub")) {
+        if (command.getName().equalsIgnoreCase("spawn")) {
             target = own == null ? null : plugin.campus(own);
             if (target == null) {
                 player.sendMessage(plugin.msg("no-campus"));
@@ -68,9 +68,18 @@ final class Travel implements Listener, CommandExecutor {
             }
         } else {
             if (args.length == 0) {
-                StringBuilder ids = new StringBuilder();
-                for (Campus c : plugin.campuses()) ids.append(ids.isEmpty() ? "" : ", ").append(c.id());
-                player.sendMessage(plugin.msg("travel-visit-usage", "campuses", ids.toString()));
+                net.kyori.adventure.text.Component list = net.kyori.adventure.text.Component.text(
+                        "Quel campus visiter ? Clique sur son nom :", net.kyori.adventure.text.format.NamedTextColor.GOLD);
+                net.kyori.adventure.text.Component row = net.kyori.adventure.text.Component.empty();
+                for (Campus c : plugin.campuses()) {
+                    boolean mine = c.id().equals(own);
+                    row = row.append(net.kyori.adventure.text.Component.text("[" + c.name() + "]", c.color())
+                            .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(net.kyori.adventure.text.Component.text(
+                                    mine ? "Ton campus (/spawn)" : "Clic : visiter " + c.name())))
+                            .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/visit " + c.id())))
+                            .append(net.kyori.adventure.text.Component.text(" "));
+                }
+                player.sendMessage(list.append(net.kyori.adventure.text.Component.newline()).append(row));
                 return true;
             }
             target = plugin.campus(args[0].toLowerCase(Locale.ROOT));
@@ -81,6 +90,13 @@ final class Travel implements Listener, CommandExecutor {
         }
         start(player, target);
         return true;
+    }
+
+    @Override
+    public java.util.List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (!command.getName().equalsIgnoreCase("visit") || args.length != 1) return java.util.List.of();
+        String typed = args[0].toLowerCase(Locale.ROOT);
+        return plugin.campuses().stream().map(Campus::id).filter(id -> id.startsWith(typed)).toList();
     }
 
     private void start(Player player, Campus target) {

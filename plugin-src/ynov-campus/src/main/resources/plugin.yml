@@ -7,7 +7,7 @@ description: Campus selection in the lobby and campus spawn zones in the shared 
 commands:
   campus:
     description: Open the campus menu (lobby) or manage campuses (admin).
-    usage: /campus [coins <player> <+n|-n> | territories <generate [seed]|list|here> | setlobby | mark <id|all> [here] | setspawn <id> | set <player> <id> | verify <player> | unverify <player> | points <id> <n> [reason] | board | reload]
+    usage: /campus [coins <player> <+n|-n> | territories <generate [seed]|list|here> | setlobby | mark <id|all> [here] | setspawn <id> | onboarding <reset <player>|contour [retirer]> | podium <set|remove> <1|2|3> | portail <arene|blackjack|bientot> [titre] | portail retirer | casino <place <bet>|remove|list> | shop <tp|vendor|open|board|setspawn|remove|reload> | set <player> <id> | verify <player> | unverify <player> | points <id> <n> [reason] | board | reload]
   report:
     description: Report a player to the moderators.
     usage: /report <player> <reason>
@@ -41,13 +41,18 @@ commands:
     usage: /sanctions <player>
     aliases: [historique]
     permission: ynov.mod
+  arene:
+    description: The one-lane team arena (queue, practice with bots).
+    usage: /arene [bots|quitter]
+    aliases: [arena, aram]
   hub:
-    description: Go back to your campus island (survival).
+    description: Go to the world spawn.
     usage: /hub
   visit:
-    description: Visit the island of another campus (survival).
-    usage: /visit <campus-id>
+    description: Admins only. Teleport to a campus (click one in the list).
+    usage: /visit [campus]
     aliases: [visiter]
+    permission: ynov.campus.admin
   solde:
     description: Your Ycoins balance (admins can name a player).
     usage: /solde [player]
@@ -56,11 +61,6 @@ commands:
     description: Give Ycoins to an online player.
     usage: /pay <player> <amount>
     aliases: [payer]
-  shop:
-    description: Admins only. Places vendors and boards; tp goes to the shop. Players walk to the spawn to buy.
-    usage: /shop [tp] | vendor <stall> | open <stall> | board [move|ranking] | setspawn | remove | reload
-    aliases: [boutique]
-    permission: ynov.campus.admin
   build:
     description: Live WorldEdit paste (admins). carry = clipboard, move = the selection itself.
     usage: /build <carry|move|cancel>
@@ -98,7 +98,7 @@ commands:
     description: Go back to where you were before your last teleport or death.
     usage: /back
   spawn:
-    description: Go to the spawn (lobby).
+    description: Go back to your campus.
     usage: /spawn
   cc:
     description: Campus chat. /cc switches your chat to your campus only (and back); /cc <message> sends one message.
@@ -130,6 +130,9 @@ commands:
     description: Join the survival server with your chosen campus.
     usage: /play
 permissions:
+  ynov.arene.off:
+    description: Never granted; hides /arene while arena-enabled is false.
+    default: false
   ynov.afk.bypass:
     description: Never disconnected for being AFK when the server is full.
     default: op

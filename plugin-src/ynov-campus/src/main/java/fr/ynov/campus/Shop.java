@@ -138,6 +138,18 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
     private final Set<UUID> busy = ConcurrentHashMap.newKeySet();
     private Map<String, Stall> stalls = new LinkedHashMap<>();
     private List<Entry> entries = new ArrayList<>();
+    private Market market;
+
+    /** Shop price of one item of this material: {buy, resale}, NaN where not offered. Base prices, no twist. */
+    double[] unitPrices(Material m) {
+        double buy = Double.NaN, sell = Double.NaN;
+        for (Entry e : entries) {
+            if (e.material() != m || e.amount() <= 0) continue;
+            if (Double.isNaN(buy) && e.price().buy() != null) buy = (double) e.price().buy() / e.amount();
+            if (Double.isNaN(sell) && e.price().sell() != null) sell = (double) e.price().sell() / e.amount();
+        }
+        return new double[] {buy, sell};
+    }
     private List<Tier> mystery = new ArrayList<>();
     private ShopPricing pricing = new ShopPricing(ShopPricing.Rules.defaults());
     private volatile String underdog;
@@ -150,6 +162,12 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
         this.spawnFile = new File(plugin.getDataFolder(), "shop-spawn.yml");
         this.spawn = YamlConfiguration.loadConfiguration(spawnFile).getLocation("spawn");
         this.stallKey = new NamespacedKey(plugin, "stall");
+        try {
+            market = new Market(plugin, coins, this);
+            plugin.getServer().getPluginManager().registerEvents(market, plugin);
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Players' market disabled: " + e.getMessage());
+        }
         this.boardKey = new NamespacedKey(plugin, "board");
         this.boardScaleKey = new NamespacedKey(plugin, "board-scale");
         this.boardKindKey = new NamespacedKey(plugin, "board-kind");
@@ -175,6 +193,7 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                 newStalls.put(id, new Stall(id, ss.getString(id + ".name", id), p == null ? Villager.Profession.NONE : p));
             }
         }
+        if (market != null) newStalls.putIfAbsent(Market.STALL, new Stall(Market.STALL, Market.NAME, Villager.Profession.CLERIC));
         List<Entry> newEntries = new ArrayList<>();
         List<String> bad = new ArrayList<>();
         ConfigurationSection is = y.getConfigurationSection("items");
@@ -313,6 +332,10 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
             player.sendMessage(plugin.msg("verify-chat"));
             return;
         }
+        if (stall.equals(Market.STALL) && market != null) {
+            market.open(player);
+            return;
+        }
         List<Entry> list = stallEntries(stall);
         UUID id = player.getUniqueId();
         plugin.async(() -> {
@@ -387,19 +410,19 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
             if (ctx.campus() != null && ctx.campus().equals(ctx.leader())) lore.add(line("Taxe du leader : +10 %", NamedTextColor.YELLOW));
         }
         if (e.price().dailyRate()) lore.add(line("Cours du jour", NamedTextColor.YELLOW));
-        if (e.price().saturates() && sold > 0) lore.add(line("Marché saturé aujourd'hui", NamedTextColor.YELLOW));
+        if (e.price().saturates() && sold > 0) lore.add(line("Prix en baisse : beaucoup revendu aujourd'hui", NamedTextColor.YELLOW));
         if (pricing.goldenHour(ctx.time()) && (sell != null || e.price().goldenHourDiscount())) {
-            lore.add(line("Heure dorée !", NamedTextColor.GOLD));
+            lore.add(line("Happy hour !", NamedTextColor.GOLD));
         }
         if (e.limitMax() > 0) {
             lore.add(line("Limite : " + e.limitMax() + (e.limitPer().equals("week") ? " par semaine" : " par jour")
                     + (e.limitServer() ? " (tout le serveur)" : ""), NamedTextColor.RED));
         }
         if (!inPicker && !sellOnly && e.choose() != null && e.material() == null) {
-            lore.add(line("Clic : choisir la couleur", NamedTextColor.DARK_GRAY));
+            lore.add(line("Clic : choisir une couleur", NamedTextColor.DARK_GRAY));
         } else {
-            if (buy != null) lore.add(line("Clic gauche : acheter  ·  Maj : x4", NamedTextColor.DARK_GRAY));
-            if (sell != null) lore.add(line("Clic droit : échanger  ·  Maj : tout", NamedTextColor.DARK_GRAY));
+            if (buy != null) lore.add(line("Clic gauche : acheter  ·  Shift : x4", NamedTextColor.DARK_GRAY));
+            if (sell != null) lore.add(line("Clic droit : échanger  ·  Shift : tout", NamedTextColor.DARK_GRAY));
         }
         meta.lore(lore);
         item.setItemMeta(meta);
@@ -669,7 +692,10 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                     }
                 }
                 if (!failed.isEmpty()) player.sendMessage(plugin.msg("error"));
-                if (ft > 0) player.sendMessage(plugin.msg("shop-sold", "coins", CoinStore.format(ft)));
+                if (ft > 0) {
+                    player.sendMessage(plugin.msg("shop-sold", "coins", CoinStore.format(ft)));
+                    plugin.onboardStep(player, Onboarding.SELL);
+                }
                 refresh(player, stall, null);
             });
         });
@@ -725,7 +751,7 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
     @EventHandler
     public void onEntitiesLoad(org.bukkit.event.world.EntitiesLoadEvent event) {
         for (Entity e : event.getEntities()) {
-            Stall st = e instanceof Villager ? stalls.get(String.valueOf(stallOf(e))) : null;
+            Stall st = e instanceof org.bukkit.entity.LivingEntity ? stalls.get(String.valueOf(stallOf(e))) : null;
             if (st != null) e.customName(Component.text(st.name(), NamedTextColor.GOLD));
         }
     }
@@ -749,14 +775,24 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
 
     private void spawnVendor(Player player, Stall stall) {
         Location l = player.getLocation();
-        Villager placed = player.getWorld().spawn(l, Villager.class, v -> {
+        Class<? extends org.bukkit.entity.LivingEntity> type = stall.id().equals(Market.STALL)
+                ? org.bukkit.entity.ZombieVillager.class : Villager.class;
+        org.bukkit.entity.LivingEntity placed = player.getWorld().spawn(l, type, v -> {
+            if (v instanceof org.bukkit.entity.ZombieVillager z) {
+                z.setShouldBurnInDay(false);
+                z.setAdult();
+                z.setVillagerProfession(stall.profession());
+                z.setRemoveWhenFarAway(false);
+            }
             v.setAI(false);
             v.setInvulnerable(true);
             v.setSilent(true);
             v.setPersistent(true);
             v.setCollidable(false);
-            v.setProfession(stall.profession());
-            v.setVillagerLevel(5);
+            if (v instanceof Villager villager) {
+                villager.setProfession(stall.profession());
+                villager.setVillagerLevel(5);
+            }
             v.customName(Component.text(stall.name(), NamedTextColor.GOLD));
             v.setCustomNameVisible(true);
             v.setRotation(l.getYaw(), 0);
@@ -801,9 +837,9 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                     .append(Component.text("  au lieu de " + CoinStore.format(e.price().buy()), NamedTextColor.GRAY));
         }
         t = t.append(nl).append(nl).append(pricing.goldenHour(now.toLocalTime())
-                ? Component.text("☀ HEURE DORÉE EN COURS ☀", NamedTextColor.GOLD, TextDecoration.BOLD).append(nl)
+                ? Component.text("☀ HAPPY HOUR EN COURS ☀", NamedTextColor.GOLD, TextDecoration.BOLD).append(nl)
                         .append(Component.text("Tout se revend 25 % plus cher jusqu'à 22 h", NamedTextColor.WHITE))
-                : Component.text("☀ Heure dorée : chaque soir de 21 h à 22 h", NamedTextColor.GOLD).append(nl)
+                : Component.text("☀ Happy hour : chaque soir de 21 h à 22 h", NamedTextColor.GOLD).append(nl)
                         .append(Component.text("tout se revend 25 % plus cher", NamedTextColor.GRAY)));
         return t.append(nl).append(nl).append(Component.text("Clic droit sur un marchand pour acheter ou vendre",
                 NamedTextColor.AQUA));
@@ -827,7 +863,11 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
     }
 
     private boolean isRanking(Entity d) {
-        return "ranking".equals(d.getPersistentDataContainer().get(boardKindKey, PersistentDataType.STRING));
+        return "ranking".equals(boardKind(d));
+    }
+
+    private String boardKind(Entity d) {
+        return d.getPersistentDataContainer().get(boardKindKey, PersistentDataType.STRING);
     }
 
     /** Ranking board text: the campus ranking of the season. Off the main thread. */
@@ -843,10 +883,10 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
             for (org.bukkit.entity.TextDisplay d : w.getEntitiesByClass(org.bukkit.entity.TextDisplay.class)) {
                 if (!d.getPersistentDataContainer().has(boardKey)) continue;
                 if (isRanking(d)) anyRanking = true;
-                else d.text(text);
+                else d.text("jeux".equals(boardKind(d)) ? plugin.msg("board-jeux") : text);
                 styleBoard(d);
             }
-            for (Villager v : w.getEntitiesByClass(Villager.class)) { // vendors follow renamed stalls
+            for (org.bukkit.entity.LivingEntity v : w.getEntitiesByClass(org.bukkit.entity.LivingEntity.class)) { // vendors follow renamed stalls
                 Stall st = stalls.get(String.valueOf(stallOf(v)));
                 if (st != null) v.customName(Component.text(st.name(), NamedTextColor.GOLD));
             }
@@ -873,13 +913,15 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
         });
     }
 
-    private void spawnBoard(Player player, boolean ranking) {
+    private void spawnBoard(Player player, String kind) {
+        boolean ranking = "ranking".equals(kind);
         Location l = player.getEyeLocation().add(player.getLocation().getDirection().multiply(3));
         org.bukkit.entity.TextDisplay board = player.getWorld().spawn(l, org.bukkit.entity.TextDisplay.class, d -> {
-            d.text(ranking ? Component.text("Classement…", NamedTextColor.GRAY) : boardText());
+            d.text(ranking ? Component.text("Classement…", NamedTextColor.GRAY)
+                    : "jeux".equals(kind) ? plugin.msg("board-jeux") : boardText());
             d.setPersistent(true);
             d.getPersistentDataContainer().set(boardKey, PersistentDataType.BYTE, (byte) 1);
-            if (ranking) d.getPersistentDataContainer().set(boardKindKey, PersistentDataType.STRING, "ranking");
+            if (kind != null) d.getPersistentDataContainer().set(boardKindKey, PersistentDataType.STRING, kind);
             styleBoard(d);
         });
         pickUp(player, board);
@@ -1029,7 +1071,7 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                 }
                 spawn = l;
                 plugin.audit(sender, "set the shop teleport at " + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ());
-                sender.sendMessage("Shop teleport set here (/shop tp, admins).");
+                sender.sendMessage("Shop teleport set here (/campus shop tp).");
             }
             case "reload" -> {
                 sender.sendMessage(load());
@@ -1043,7 +1085,7 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                 }
                 Stall stall = args.length > 1 ? stalls.get(args[1].toLowerCase(Locale.ROOT)) : null;
                 if (stall == null) {
-                    sender.sendMessage("Usage: /shop " + sub + " <" + String.join("|", stalls.keySet()) + ">");
+                    sender.sendMessage("Usage: /campus shop " + sub + " <" + String.join("|", stalls.keySet()) + ">");
                     return true;
                 }
                 if (sub.equals("open")) {
@@ -1088,9 +1130,10 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                     else pickUp(player, d);
                     return true;
                 }
-                spawnBoard(player, args.length > 1 && args[1].equalsIgnoreCase("ranking"));
+                String kind = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : null;
+                spawnBoard(player, "ranking".equals(kind) || "jeux".equals(kind) ? kind : null);
             }
-            default -> sender.sendMessage("Usage: /shop [tp] | vendor <stall> | open <stall> | board [move|ranking] | setspawn | remove | reload");
+            default -> sender.sendMessage("Usage: /campus shop [tp] | vendor <stall> | open <stall> | board [move|ranking|jeux] | setspawn | remove | reload");
         }
         return true;
     }
@@ -1103,7 +1146,7 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
         else if (args.length == 2 && (args[0].equalsIgnoreCase("vendor") || args[0].equalsIgnoreCase("open"))) {
             out.addAll(stalls.keySet());
         } else if (args.length == 2 && args[0].equalsIgnoreCase("board")) {
-            out.addAll(List.of("move", "ranking"));
+            out.addAll(List.of("move", "ranking", "jeux"));
         }
         String last = args[args.length - 1].toLowerCase(Locale.ROOT);
         out.removeIf(o -> !o.startsWith(last));

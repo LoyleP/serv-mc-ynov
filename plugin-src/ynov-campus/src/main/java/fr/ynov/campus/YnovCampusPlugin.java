@@ -79,6 +79,14 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private CampusStore store;
     private Coins coins;
     private Territories territories;
+    private Onboarding onboarding;
+    private Podium podium;
+    private Shop shop;
+    private SlotMachines slots;
+    /** Null on the lobby server, or if its world could not be created. */
+    private Arena arena;
+    private Blackjack blackjack;
+    private GamePortals portals;
     private BuildCarry buildCarry;
     private boolean lobbyMode;
     private boolean singleMode; // one server: the lobby is an area of the survival world
@@ -111,6 +119,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private Afk afk;
     /** Null when no webhook is configured, and always on the lobby (nothing to relay there). */
     private DiscordWebhook discord;
+    /** Null without plugins/YnovCampus/discord.yml. */
+    private DiscordBot bot;
+    private DiscordGate gate;
     /** One Discord message per player and boss type every 10 minutes: summoned Wardens must not flood the channel. */
     private final RateLimiter bossNews = new RateLimiter(1000, 86_400_000L, 600_000L, System::currentTimeMillis);
 
@@ -135,6 +146,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         if (!lobbyMode) {
             territories = new Territories(this);
+            onboarding = new Onboarding(this);
             getServer().getPluginManager().registerEvents(territories, this);
             getCommand("carte").setExecutor(territories);
         }
@@ -158,13 +170,39 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             getCommand("pay").setExecutor(coins);
             Travel travel = new Travel(this);
             getServer().getPluginManager().registerEvents(travel, this);
-            getCommand("hub").setExecutor(travel);
+            getCommand("spawn").setExecutor(travel);
             getCommand("visit").setExecutor(travel);
+            getCommand("visit").setTabCompleter(travel);
             if (!lobbyMode) {
-                Shop shop = new Shop(this, coinStore, travel);
+                shop = new Shop(this, coinStore, travel);
                 getServer().getPluginManager().registerEvents(shop, this);
-                getCommand("shop").setExecutor(shop);
-                getCommand("shop").setTabCompleter(shop);
+                podium = new Podium(this, coinStore);
+                try {
+                    slots = new SlotMachines(this);
+                    getServer().getPluginManager().registerEvents(slots, this);
+                } catch (SQLException e) {
+                    getLogger().warning("Slot machines disabled: " + e.getMessage());
+                }
+                getServer().getPluginManager().registerEvents(podium, this);
+                try {
+                    blackjack = new Blackjack(this);
+                    getServer().getPluginManager().registerEvents(blackjack, this);
+                } catch (SQLException | RuntimeException e) {
+                    getLogger().log(java.util.logging.Level.SEVERE, "Blackjack disabled", e);
+                }
+                portals = new GamePortals(this);
+                getServer().getPluginManager().registerEvents(portals, this);
+                try {
+                    if (getConfig().getBoolean("arena-enabled")) {
+                        arena = new Arena(this);
+                        getServer().getPluginManager().registerEvents(arena, this);
+                        getCommand("arene").setExecutor(arena);
+                    } else {
+                        getCommand("arene").setPermission("ynov.arene.off"); // nobody has it: the command stays hidden
+                    }
+                } catch (RuntimeException e) {
+                    getLogger().log(java.util.logging.Level.SEVERE, "Arena disabled", e);
+                }
             }
             if (!lobbyMode && Bukkit.getPluginManager().getPlugin("WorldEdit") != null) {
                 buildCarry = new BuildCarry(this);
@@ -184,6 +222,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 discord = DiscordWebhook.fromEnv(System.getenv(DiscordWebhook.ENV),
                         getConfig().getString("discord.username", "Serveur Minecraft Ynov"), getLogger()::warning);
                 if (discord != null) getLogger().info("Discord: boss kills and events will be posted");
+                startBot();
             }
             events = new CampusEvents(this, new EventStore(this::store));
             if (!lobbyMode) getServer().getPluginManager().registerEvents(events, this); // nothing to count in the lobby
@@ -219,9 +258,17 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (events != null && store != null) events.stop();
         if (territories != null) territories.saveAll();
         if (buildCarry != null) buildCarry.stopAll();
+        if (podium != null) podium.stopAll();
+        if (onboarding != null) onboarding.glow().clear();
+        if (portals != null) portals.stop();
+        if (blackjack != null) blackjack.stop();
+        if (slots != null) slots.stopAll();
+        if (arena != null) arena.stop();
         if (quests != null && store != null) quests.stop();
         if (store != null) store.close();
         if (discord != null) discord.close();
+        if (bot != null) bot.close();
+        if (gate != null) gate.close();
     }
 
     private boolean load() {
@@ -349,6 +396,59 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (discord != null) discord.send(message);
     }
 
+    /** Events and jackpots: to the webhook and to the bot's channel, whichever are set up. */
+    void announce(String message) {
+        discord(message);
+        if (bot != null) bot.send(message);
+    }
+
+    /** The bot's token stays in discord.yml on the server, never in the jar or in git. */
+    private void startBot() {
+        File file = new File(getDataFolder(), "discord.yml");
+        if (!file.isFile()) return;
+        var c = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file);
+        String token = c.getString("token", ""), guild = c.getString("guild", ""), channel = c.getString("channel", "");
+        if (token.isBlank() || guild.isBlank() || channel.isBlank()) {
+            getLogger().warning("discord.yml needs token, guild and channel: bot disabled");
+            return;
+        }
+        bot = new DiscordBot(token, guild, channel, this::botAnswer, getLogger()::warning);
+        String logs = c.getString("logs", "");
+        if (!logs.isBlank()) {
+            bot.logTo(logs);
+            getServer().getPluginManager().registerEvents(new DiscordJoinLog(bot), this);
+        }
+        try {
+            gate = DiscordGate.from(this, c);
+            if (gate != null) {
+                getServer().getPluginManager().registerEvents(gate, this);
+                getLogger().info("Discord: joining needs a linked, verified account");
+            }
+        } catch (SQLException | java.io.IOException e) {
+            getLogger().severe("Discord sign-in NOT enabled, newcomers are not checked: " + e.getMessage());
+        }
+    }
+
+    /** Text for a slash command. Runs on the bot's thread. */
+    private String botAnswer(String command) {
+        try {
+            if (command.equals("joueurs")) {
+                List<String> names = getServer().getScheduler().callSyncMethod(this,
+                        () -> getServer().getOnlinePlayers().stream().map(Player::getName).sorted().toList())
+                        .get(2, java.util.concurrent.TimeUnit.SECONDS);
+                return names.isEmpty() ? "Personne n'est connecté pour le moment."
+                        : "**" + names.size() + (names.size() == 1 ? " joueur connecté** : " : " joueurs connectés** : ")
+                        + DiscordWebhook.escape(String.join(", ", names));
+            }
+            var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
+            return rankingLines(campuses.size()).stream().map(l -> DiscordWebhook.escape(plain.serialize(l)))
+                    .collect(java.util.stream.Collectors.joining("\n"));
+        } catch (Exception e) {
+            getLogger().warning("Discord /" + command + " failed: " + e.getClass().getSimpleName());
+            return "Impossible de répondre pour le moment, réessaie dans un instant.";
+        }
+    }
+
     boolean verificationOn() {
         return verifyEnabled;
     }
@@ -423,6 +523,36 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     Territories territories() {
         return territories;
+    }
+
+    /** Gives ranking points to a player and their campus for this season (off the main thread). */
+    void awardPoints(UUID player, String name, String campus, long points, String why) {
+        async(() -> {
+            try {
+                store.addPoints(season, Map.of(new PointsLedger.Key(player, name, campus), points));
+                getLogger().info("+" + points + " points to " + name + " (" + campus + "): " + why);
+            } catch (SQLException e) {
+                getLogger().warning("awardPoints failed: " + e.getMessage());
+            }
+        });
+    }
+
+    /** Marks an onboarding step done (single mode only). */
+    void onboardStep(Player p, int step) {
+        if (onboarding != null) onboarding.done(p, step);
+    }
+
+    /** Onboarding step of the player, DONE when there is no onboarding. */
+    int onboardCurrent(Player p) {
+        return onboarding == null ? Onboarding.DONE : onboarding.current(p);
+    }
+
+    Blackjack blackjack() {
+        return blackjack;
+    }
+
+    Arena arena() {
+        return arena;
     }
 
     Coins coins() {
@@ -548,6 +678,13 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     // ---------------------------------------------------------------- events
 
+    /** No phantoms on this server. */
+    @EventHandler
+    public void onPhantom(com.destroystokyo.paper.event.entity.PhantomPreSpawnEvent event) {
+        event.setCancelled(true);
+        event.setShouldAbortSpawn(true);
+    }
+
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
@@ -610,6 +747,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
      * played on this world stay where they are. Either way they get the menu compass and the menu opens.
      */
     private void singleJoin(Player player, CampusStore.Entry entry) {
+        if (onboarding != null) onboarding.join(player, entry);
         Campus chosen = entry == null ? null : campus(entry.campus());
         if (needsVerification(player) || chosen == null) {
             if (!player.hasPlayedBefore() || needsVerification(player)) toLobby(player);
@@ -617,7 +755,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             lobbyJoin(player, entry);
             return;
         }
-        if (!entry.spawned() && nearSpawnPortals(player.getLocation())) player.sendMessage(msg("portal-hint", chosen));
+        if (!entry.spawned() && nearSpawnPortals(player.getLocation()) && onboardCurrent(player) != Onboarding.SELL) player.sendMessage(msg("portal-hint", chosen));
     }
 
     // ---- single mode: the nether portals of the spawn lead to the player's campus
@@ -641,6 +779,11 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         Player player = event.getPlayer();
         if (!portalBusy.add(player.getUniqueId())) return;
         UUID uuid = player.getUniqueId();
+        if (onboardCurrent(player) == Onboarding.SELL) { // onboarding: sell the starter gold before leaving
+            player.sendMessage(msg("portal-sell-first"));
+            Bukkit.getScheduler().runTaskLater(this, () -> portalBusy.remove(uuid), 60L);
+            return;
+        }
         async(() -> {
             CampusStore.Entry entry = null;
             try {
@@ -687,7 +830,10 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                         }))
                 .thenAccept(ok -> {
                     if (!ok) return;
-                    sync(() -> player.sendMessage(msg("welcome", chosen)));
+                    sync(() -> {
+                        player.sendMessage(msg("welcome", chosen));
+                        onboardStep(player, Onboarding.PORTAL);
+                    });
                     async(() -> {
                         try {
                             store.markSpawned(player.getUniqueId());
@@ -1101,18 +1247,19 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 }
                 store.setCampus(uuid, player.getName(), chosen.id(), false);
                 campusOf.put(uuid, chosen.id());
-                if (coins != null) coins.welcomeIfNew(player);
                 sync(() -> {
                     player.closeInventory();
                     player.sendMessage(msg("chosen", chosen));
+                    onboardStep(player, Onboarding.CHOOSE);
                     if (!singleMode) {
                         connect(player, getConfig().getString("survival-server", "survival"));
                         return;
                     }
                     takeCompass(player);
                     if (nearSpawnPortals(player.getLocation())) {
-                        player.sendMessage(msg("portal-hint", chosen)); // they walk into a spawn portal
+                        if (onboardCurrent(player) != Onboarding.SELL) player.sendMessage(msg("portal-hint", chosen)); // they walk into a spawn portal
                     } else { // already out in the world: keep their place, they start from here
+                        if (onboarding != null) onboarding.skipTo(player, Onboarding.MAP);
                         async(() -> {
                             try {
                                 store.markSpawned(uuid);
@@ -1545,6 +1692,52 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                                 + ". They respawn in the zone on next survival join."));
                     } catch (SQLException e) {
                         sync(() -> sender.sendMessage("Database error: " + e.getMessage()));
+                    }
+                });
+            }
+            case "casino" -> {
+                if (slots == null) sender.sendMessage("The slot machines are not enabled here.");
+                else slots.admin(sender, args);
+            }
+            case "shop" -> {
+                if (shop == null) sender.sendMessage("The shop is not enabled here.");
+                else shop.onCommand(sender, null, "campus", java.util.Arrays.copyOfRange(args, 1, args.length));
+            }
+            case "portail" -> {
+                if (portals == null) sender.sendMessage("Portals are not enabled here.");
+                else portals.admin(sender, args);
+            }
+            case "podium" -> {
+                if (podium == null) sender.sendMessage("The podium is not enabled here.");
+                else podium.admin(sender, args);
+            }
+            case "onboarding" -> {
+                if (args.length > 1 && args[1].equalsIgnoreCase("contour") && onboarding != null && sender instanceof Player admin) {
+                    boolean off = args.length > 2 && args[2].equalsIgnoreCase("retirer");
+                    sender.sendMessage(off ? onboarding.glow().remove() : onboarding.glow().set(admin));
+                    audit(sender, off ? "removed the Ycoins stand outline" : "set the Ycoins stand outline");
+                    return true;
+                }
+                Player target = args.length < 3 || !args[1].equalsIgnoreCase("reset") ? null : Bukkit.getPlayerExact(args[2]);
+                if (target == null || onboarding == null) {
+                    sender.sendMessage("Usage: /campus onboarding reset <online-player> | contour [retirer]");
+                    return true;
+                }
+                UUID tid = target.getUniqueId();
+                async(() -> {
+                    try {
+                        CampusStore.Entry e = store.get(tid);
+                        if (e != null) store.setCampus(tid, target.getName(), e.campus(), true); // portal counts as first trip
+                        audit(sender, "reset onboarding of " + target.getName() + " (" + tid + ")");
+                        sync(() -> {
+                            onboarding.reset(target);
+                            toLobby(target);
+                            giveCompass(target);
+                            openMenu(target);
+                            sender.sendMessage("Onboarding restarted for " + target.getName() + ".");
+                        });
+                    } catch (SQLException ex) {
+                        sync(() -> sender.sendMessage("Database error: " + ex.getMessage()));
                     }
                 });
             }

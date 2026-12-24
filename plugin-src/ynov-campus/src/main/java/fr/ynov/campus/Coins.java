@@ -47,6 +47,7 @@ final class Coins implements Listener, CommandExecutor {
             plugin.sync(() -> {
                 Player p = Bukkit.getPlayer(id);
                 if (p == null) return;
+                if (plugin.arena() != null && plugin.arena().playing(p)) return; // the match has its own panel
                 net.kyori.adventure.text.Component name = net.kyori.adventure.text.Component.text("Solde : ",
                         net.kyori.adventure.text.format.NamedTextColor.GRAY)
                         .append(net.kyori.adventure.text.Component.text(CoinStore.format(balance),
@@ -61,6 +62,10 @@ final class Coins implements Listener, CommandExecutor {
                     o.numberFormat(io.papermc.paper.scoreboard.numbers.NumberFormat.blank());
                     boards.put(id, o);
                     p.setScoreboard(sb);
+                }
+                staffTeam(o.getScoreboard());
+                if (p.hasPermission(YnovCampusPlugin.ADMIN)) { // everyone else sees this operator in red at once
+                    for (org.bukkit.scoreboard.Objective other : boards.values()) staffTeam(other.getScoreboard());
                 }
                 org.bukkit.scoreboard.Score line = o.getScore("solde");
                 line.setScore(1);
@@ -251,6 +256,24 @@ final class Coins implements Listener, CommandExecutor {
         } catch (SQLException e) {
             plugin.getLogger().warning("welcome bonus failed: " + e.getMessage());
         }
+    }
+
+    /**
+     * Operators' name tags (and tab list names) in red with a STAFF badge. Every player has their own scoreboard
+     * (the side panel), so the team is kept up to date on each of them.
+     */
+    private static void staffTeam(org.bukkit.scoreboard.Scoreboard sb) {
+        org.bukkit.scoreboard.Team t = sb.getTeam("staff");
+        if (t == null) {
+            t = sb.registerNewTeam("staff");
+            t.color(net.kyori.adventure.text.format.NamedTextColor.RED);
+            t.prefix(net.kyori.adventure.text.Component.text("✦ STAFF ", net.kyori.adventure.text.format.NamedTextColor.DARK_RED,
+                    net.kyori.adventure.text.format.TextDecoration.BOLD));
+        }
+        java.util.Set<String> ops = new java.util.HashSet<>();
+        for (Player p : Bukkit.getOnlinePlayers()) if (p.hasPermission(YnovCampusPlugin.ADMIN)) ops.add(p.getName());
+        for (String e : java.util.Set.copyOf(t.getEntries())) if (!ops.contains(e)) t.removeEntry(e);
+        for (String name : ops) if (!t.hasEntry(name)) t.addEntry(name);
     }
 
     @EventHandler
