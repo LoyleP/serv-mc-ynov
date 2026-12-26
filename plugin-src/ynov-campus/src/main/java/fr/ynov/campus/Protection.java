@@ -34,7 +34,7 @@ final class Protection implements Listener {
 
     private boolean blocked(Player player, org.bukkit.Location where) {
         if (player.hasPermission(BUILD)) return false;
-        if (plugin.isProtected(where)) return true;
+        if (plugin.isProtected(where) || plugin.isSpawnLamp(where)) return true;
         Territories t = plugin.territories();
         return t != null && t.denies(player, where);
     }
@@ -58,7 +58,8 @@ final class Protection implements Listener {
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.getClickedBlock() == null) return;
         if (!e.getClickedBlock().getType().isInteractable()) return;
         Territories t = plugin.territories();
-        if (t != null && !e.getPlayer().hasPermission(BUILD) && t.denies(e.getPlayer(), e.getClickedBlock().getLocation())) {
+        if (!e.getPlayer().hasPermission(BUILD) && (plugin.isSpawnLamp(e.getClickedBlock().getLocation())
+                || t != null && t.denies(e.getPlayer(), e.getClickedBlock().getLocation()))) {
             e.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
             if (e.getAction() == Action.RIGHT_CLICK_BLOCK) e.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
         }
@@ -124,12 +125,12 @@ final class Protection implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent e) {
-        e.blockList().removeIf(b -> plugin.isProtected(b.getLocation()) || crosses(e.getLocation(), b.getLocation()));
+        e.blockList().removeIf(b -> plugin.isProtected(b.getLocation()) || plugin.isSpawnLamp(b.getLocation()) || crosses(e.getLocation(), b.getLocation()));
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent e) {
-        e.blockList().removeIf(b -> plugin.isProtected(b.getLocation())
+        e.blockList().removeIf(b -> plugin.isProtected(b.getLocation()) || plugin.isSpawnLamp(b.getLocation())
                 || crosses(e.getBlock().getLocation(), b.getLocation()));
     }
 

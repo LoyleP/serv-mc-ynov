@@ -169,6 +169,7 @@ final class Blackjack extends CasinoGame implements Listener {
 
     private final BlackjackStore store;
     private final Table[] tables = new Table[TABLES];
+    private Table bots; // a table played by a bot, for the cameras
     private final Set<UUID> moving = new HashSet<>(); // our own teleports
     private final Set<UUID> settling = java.util.concurrent.ConcurrentHashMap.newKeySet(); // a bet being paid
     private final java.util.Random random = new java.security.SecureRandom();
@@ -201,11 +202,55 @@ final class Blackjack extends CasinoGame implements Listener {
     /** One line for the sign over the portal. */
     String status() {
         int busy = 0;
-        for (Table t : tables) if (t != null) busy++;
+        for (Table t : tables) if (t != null && t != bots) busy++;
         return busy == 0 ? "<white>Toi contre le croupier" : "<white>" + busy + (busy > 1 ? " joueurs" : " joueur") + " en ce moment";
     }
 
+    // ---------------------------------------------------------------- being watched
+
+    /** The tables in use, for the cameras: above the player's head, over the whole table. Bots come last. */
+    List<GameCamera.View> views() {
+        List<GameCamera.View> out = new ArrayList<>();
+        for (Table t : tables) {
+            if (t == null || t.title == null) continue;
+            GameCamera.View v = new GameCamera.View(t, t.player.getName(), new Location(world, t.x0 + WIDTH / 2, FLOOR + 4.1, 2.6, 180, 28), t == bots);
+            out.add(t == bots ? out.size() : 0, v);
+        }
+        return out;
+    }
+
+    /** Called every second while the cameras need it: a bot plays free hands, or leaves. */
+    void bots(boolean on) {
+        if (bots != null && (!on || bots.closed)) {
+            close(bots);
+            keep(bots, false);
+            bots = null;
+        }
+        if (!on) return;
+        if (bots == null) {
+            int slot = TABLES - 1;
+            while (slot >= 0 && tables[slot] != null) slot--;
+            if (slot < 0) return;
+            Location at = new Location(world, slot * APART + 0.5 + WIDTH / 2, FLOOR + 2.6, 1.6, 180, -60);
+            Table t = new Table(GameCamera.bot("un bot", at), slot, at);
+            build(t);
+            keep(t, true);
+            tables[slot] = bots = t;
+            after(t, 5, () -> furnish(t));
+        } else if (bots.title != null && Bukkit.getCurrentTick() - bots.lastAction > 50) {
+            if (bots.phase == Phase.BET) start(bots, 0);
+            else if (bots.phase == Phase.PLAY && BlackjackRules.shouldDraw(bots.me, bots.him.getFirst())) draw(bots);
+            else if (bots.phase == Phase.PLAY) dealerTurn(bots);
+        }
+    }
+
     // ---------------------------------------------------------------- sitting down and leaving
+
+    private int freeTable() {
+        int slot = 0;
+        while (slot < TABLES && tables[slot] != null) slot++;
+        return slot;
+    }
 
     void portal(Player p) {
         if (table(p) != null || p.isDead()) return;
@@ -213,8 +258,11 @@ final class Blackjack extends CasinoGame implements Listener {
             p.sendMessage(mm(PREFIX + "Ta dernière partie se termine, réessaie dans un instant."));
             return;
         }
-        int slot = 0;
-        while (slot < TABLES && tables[slot] != null) slot++;
+        int slot = freeTable();
+        if (slot == TABLES) {
+            bots(false); // players first
+            slot = freeTable();
+        }
         if (slot == TABLES) {
             p.sendMessage(mm(PREFIX + "Toutes les tables sont prises, réessaie dans quelques minutes."));
             return;
@@ -240,7 +288,7 @@ final class Blackjack extends CasinoGame implements Listener {
     private boolean teleport(Player p, Location to) {
         moving.add(p.getUniqueId());
         try {
-            return p.teleport(to);
+            return OpCape.off(p).teleport(to);
         } finally {
             moving.remove(p.getUniqueId());
         }
@@ -915,7 +963,7 @@ final class Blackjack extends CasinoGame implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onTeleport(PlayerTeleportEvent e) {
-        if (e.getTo().getWorld() != world || moving.contains(e.getPlayer().getUniqueId())) return;
+        if (e.getTo().getWorld() != world || moving.contains(e.getPlayer().getUniqueId()) || plugin.cameraMoves(e.getPlayer())) return;
         if (table(e.getPlayer()) != null || !e.getPlayer().hasPermission(YnovCampusPlugin.ADMIN)) e.setCancelled(true);
     }
 
@@ -938,7 +986,7 @@ final class Blackjack extends CasinoGame implements Listener {
         Player p = e.getPlayer();
         if (p.getWorld() != world) return;
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (p.isOnline() && p.getWorld() == world && table(p) == null) p.teleport(home());
+            if (p.isOnline() && p.getWorld() == world && table(p) == null) OpCape.off(p).teleport(home());
         });
     }
 }

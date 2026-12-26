@@ -193,6 +193,8 @@ final class Roulette extends CasinoGame implements Listener {
     private final BlackjackStore store;
     private final CoinStore coins;
     private final Table[] tables = new Table[TABLES];
+    private final List<Seat> botSeats = new ArrayList<>(); // bots, for the cameras
+    private Table bots;
     private final Set<UUID> moving = new HashSet<>();                    // our own teleports
     private final Set<UUID> settling = ConcurrentHashMap.newKeySet();    // coins being written
     private final java.util.Random random = new java.security.SecureRandom();
@@ -236,8 +238,71 @@ final class Roulette extends CasinoGame implements Listener {
     /** One line for the sign over the portal. */
     String status() {
         long busy = 0;
-        for (Table t : tables) busy += t.all().stream().filter(s -> !s.gone).count();
+        for (Table t : tables) busy += players(t);
         return busy == 0 ? "<white>Mise sur ton numéro" : "<white>" + busy + (busy > 1 ? " joueurs" : " joueur") + " en ce moment";
+    }
+
+    // ---------------------------------------------------------------- being watched
+
+    /** For the live screens: the whole table while people bet, then the wheel. */
+    static GameFeed.Shot shot(GameCamera.View v, String name) {
+        Table t = (Table) v.game();
+        var w = v.eye().getWorld();
+        if (t.phase == Phase.BET || t.phase == Phase.SPIN) return new GameFeed.Shot(t, new Location(w, t.x0 + 3, FLOOR + 5.4, 1.5, 180, 49), 42, 10, name + " · " + v.who());
+        String note = t.phase == Phase.SHOW ? t.number + " " + color(t.number) : "rien ne va plus";
+        return new GameFeed.Shot(t, new Location(w, t.x0 - 1.75, FLOOR + 5.2, 0.2, 180, 64), 38, 10, name + " · " + note);
+    }
+
+    private long players(Table t) {
+        return t.all().stream().filter(s -> !s.gone && !botSeats.contains(s)).count();
+    }
+
+    /** The tables in use, for the cameras: over the players' heads, with the cloth and the wheel in view. Bots come last. */
+    List<GameCamera.View> views() {
+        List<GameCamera.View> out = new ArrayList<>();
+        for (Table t : tables) {
+            long n = players(t);
+            if (n == 0 && t != bots || t.title == null) continue;
+            GameCamera.View v = new GameCamera.View(t, n == 0 ? "des bots" : n + (n > 1 ? " joueurs" : " joueur"), new Location(world, t.x0 + 1.6, FLOOR + 4.8, 3, 180, 32), n == 0);
+            out.add(t == bots ? out.size() : 0, v);
+        }
+        return out;
+    }
+
+    /** Called every second while the cameras need it: four bots bet at random for free, or leave. */
+    void bots(boolean on) {
+        if (!on) {
+            if (bots == null) return;
+            for (Seat s : bots.all()) if (botSeats.contains(s)) close(bots, s);
+            keep(bots, false);
+            botSeats.clear();
+            bots = null;
+            return;
+        }
+        if (bots == null) {
+            for (Table t : tables) if (t.empty()) bots = t; // the last one: players fill the first tables first
+            if (bots == null) return;
+            build(bots);
+            keep(bots, true);
+            bots.phase = Phase.BET;
+            bots.until = 0;
+            bots.clock = 0;
+            for (int i = 0; i < 4; i++) {
+                Location at = new Location(world, bots.x0 + 0.55 + i * 0.7, FLOOR + 2.6, 1, 180, -60);
+                Seat s = new Seat(GameCamera.bot("Bot " + (i + 1), at), i, at);
+                s.chip = chips.get(0);
+                s.trial = true;
+                bots.seats[i] = s;
+                botSeats.add(s);
+            }
+        }
+        if (bots.phase != Phase.BET || bots.title == null) return;
+        for (Seat s : botSeats) {
+            s.lastAction = Bukkit.getCurrentTick();
+            if (s.bets.size() < 3) place(bots, s, random.nextInt(3) == 0 ? List.of(new Unit(outside(random.nextBoolean() ? Kind.ROUGE : Kind.NOIR), 2))
+                    : List.of(new Unit(bet(Kind.PLEIN, random.nextInt(37)), 1)), s.chip);
+            else s.ready = true;
+        }
     }
 
     // ---------------------------------------------------------------- the room
@@ -502,7 +567,7 @@ final class Roulette extends CasinoGame implements Listener {
     private boolean teleport(Player p, Location to) {
         moving.add(p.getUniqueId());
         try {
-            return p.teleport(to);
+            return OpCape.off(p).teleport(to);
         } finally {
             moving.remove(p.getUniqueId());
         }
@@ -1297,7 +1362,7 @@ final class Roulette extends CasinoGame implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onTeleport(PlayerTeleportEvent e) {
-        if (e.getTo().getWorld() != world || moving.contains(e.getPlayer().getUniqueId())) return;
+        if (e.getTo().getWorld() != world || moving.contains(e.getPlayer().getUniqueId()) || plugin.cameraMoves(e.getPlayer())) return;
         if (table(e.getPlayer()) != null || !e.getPlayer().hasPermission(YnovCampusPlugin.ADMIN)) e.setCancelled(true);
     }
 
@@ -1320,7 +1385,7 @@ final class Roulette extends CasinoGame implements Listener {
         Player p = e.getPlayer();
         if (p.getWorld() != world) return;
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (p.isOnline() && p.getWorld() == world && table(p) == null) p.teleport(home());
+            if (p.isOnline() && p.getWorld() == world && table(p) == null) OpCape.off(p).teleport(home());
         });
     }
 }

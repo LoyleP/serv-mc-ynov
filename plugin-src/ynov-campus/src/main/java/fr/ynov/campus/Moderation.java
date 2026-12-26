@@ -297,7 +297,7 @@ final class Moderation implements Listener, CommandExecutor {
         String[] p = r.location().split(" ");
         World w = p.length == 4 ? Bukkit.getWorld(p[0]) : null;
         if (w == null) return;
-        staff.teleportAsync(new Location(w, Integer.parseInt(p[1]) + 0.5, Integer.parseInt(p[2]),
+        OpCape.off(staff).teleportAsync(new Location(w, Integer.parseInt(p[1]) + 0.5, Integer.parseInt(p[2]),
                 Integer.parseInt(p[3]) + 0.5));
         plugin.audit(sender, "teleported to report #" + id);
     }

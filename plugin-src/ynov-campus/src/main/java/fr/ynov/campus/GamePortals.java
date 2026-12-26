@@ -56,6 +56,7 @@ final class GamePortals implements Listener {
     private static final String ARENA = "arene";
     private static final String BLACKJACK = "blackjack";
     private static final String ROULETTE = "roulette";
+    private static final String CHESS = "echecs";
 
     /** A rectangle of the opening: "u" runs along the wall. */
     private record Part(int u, int y, int width, int height) {
@@ -121,7 +122,7 @@ final class GamePortals implements Listener {
         }
         String sub = args.length < 2 ? "" : args[1].toLowerCase(Locale.ROOT);
         switch (sub) {
-            case ARENA, BLACKJACK, ROULETTE, SOON -> create(p, sub, args.length > 2 ? String.join(" ", List.of(args).subList(2, args.length)) : null);
+            case ARENA, BLACKJACK, ROULETTE, CHESS, SOON -> create(p, sub, args.length > 2 ? String.join(" ", List.of(args).subList(2, args.length)) : null);
             case "retirer" -> {
                 Integer id = nearest(p.getLocation());
                 if (id == null) {
@@ -132,7 +133,7 @@ final class GamePortals implements Listener {
                 save();
                 p.sendMessage("Portail retiré.");
             }
-            default -> p.sendMessage("Utilise : /campus portail <arene|blackjack|roulette|bientot> [titre], ou /campus portail retirer. Place-toi dans l'ouverture du cadre.");
+            default -> p.sendMessage("Utilise : /campus portail <arene|blackjack|roulette|echecs|bientot> [titre], ou /campus portail retirer. Place-toi dans l'ouverture du cadre.");
         }
     }
 
@@ -263,6 +264,7 @@ final class GamePortals implements Listener {
         if (o.game.equals(ARENA) && plugin.arena() != null) plugin.arena().portal(p);
         else if (o.game.equals(BLACKJACK) && plugin.blackjack() != null) plugin.blackjack().portal(p);
         else if (o.game.equals(ROULETTE) && plugin.roulette() != null) plugin.roulette().portal(p);
+        else if (o.game.equals(CHESS) && plugin.chess() != null) plugin.chess().portal(p);
         else p.sendActionBar(MM.deserialize("<aqua>Ce mini-jeu arrive bientôt."));
     }
 
@@ -273,12 +275,14 @@ final class GamePortals implements Listener {
             case ARENA -> plugin.arena() == null ? null : plugin.arena().status();
             case BLACKJACK -> plugin.blackjack() == null ? null : plugin.blackjack().status();
             case ROULETTE -> plugin.roulette() == null ? null : plugin.roulette().status();
+            case CHESS -> plugin.chess() == null ? null : plugin.chess().status();
             default -> null;
         };
         String title = o.title != null ? MM.escapeTags(o.title) : switch (o.game) {
             case ARENA -> "Arène";
             case BLACKJACK -> "Blackjack";
             case ROULETTE -> "Roulette";
+            case CHESS -> "Échecs";
             default -> "Mini-jeu";
         };
         return MM.deserialize("<aqua><b>" + title + "</b></aqua><newline>" + (status != null ? status : "<gray>Bientôt"));

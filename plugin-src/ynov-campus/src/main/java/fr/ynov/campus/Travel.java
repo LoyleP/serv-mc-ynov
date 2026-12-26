@@ -139,7 +139,7 @@ final class Travel implements Listener, CommandExecutor, org.bukkit.command.TabC
                     plugin.sync(() -> player.sendMessage(plugin.msg("error")));
                     return;
                 }
-                plugin.sync(() -> player.teleportAsync(loc).thenAccept(ok -> plugin.sync(() -> {
+                plugin.sync(() -> OpCape.off(player).teleportAsync(loc).thenAccept(ok -> plugin.sync(() -> {
                     if (ok) player.sendMessage(plugin.msg(arrivedKey, "campus", place, "place", place));
                     else if (cooled) cooldown.undo(id);
                 })));

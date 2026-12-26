@@ -116,6 +116,7 @@ final class Arena implements Listener, TabExecutor {
     private final Map<UUID, Long> invited = new HashMap<>(); // last time each player's lobby was announced
     private final File buttonFile;
     private final Set<Location> buttons = new HashSet<>();
+    private ArenaMatch bots; // a match between bots, for the cameras
     private final Player[] spots = new Player[TEAM * 2]; // where each waiting player stands
     private ArenaMap waiting; // the map of the open lobby
     private int waitingLane = -1;
@@ -182,6 +183,32 @@ final class Arena implements Listener, TabExecutor {
         }
     }
 
+    // ---------------------------------------------------------------- being watched
+
+    /** The matches for the cameras: from the side, following the action. Practice stays private. */
+    List<GameCamera.View> views() {
+        List<GameCamera.View> out = new ArrayList<>();
+        for (ArenaMatch m : lanes) {
+            if (m == null || m.practice && m != bots) continue;
+            Location eye = m.map.at(m.focus(), 13).add(0, 13, 0);
+            eye.setYaw(180);
+            eye.setPitch(45);
+            out.add(m == bots ? out.size() : 0, new GameCamera.View(m, m == bots ? "des bots" : null, eye, m == bots));
+        }
+        return out;
+    }
+
+    /** Called every second while the cameras need it: starts a match between bots when there is none, or stops it. */
+    void bots(boolean on) {
+        if (bots != null && !on) close(bots);
+        if (bots != null && lanes[bots.slot] != bots) bots = null;
+        int lane = freeLane();
+        if (!on || bots != null || lane < 0) return;
+        launch(List.of(), lane, TEAM, true);
+        bots = lanes[lane];
+        if (bots != null) bots.begin();
+    }
+
     // ---------------------------------------------------------------- lobby
 
     private void lobbyTick() {
@@ -222,6 +249,7 @@ final class Arena implements Listener, TabExecutor {
         }
         boolean opens = queue.isEmpty();
         if (opens) {
+            if (freeLane() < 0) bots(false); // players first
             int lane = freeLane();
             if (lane < 0) {
                 p.sendMessage(mm(PREFIX + "Toutes les arènes sont prises, réessaie dans quelques minutes."));
@@ -351,6 +379,7 @@ final class Arena implements Listener, TabExecutor {
 
     private void practice(Player p) {
         if (!ready(p)) return;
+        if (freeLane() < 0) bots(false); // players first
         int lane = freeLane();
         if (lane < 0) p.sendMessage(mm(PREFIX + "Toutes les arènes sont prises, réessaie dans quelques minutes."));
         else if (enter(p, new Location(world, 0.5, ArenaMap.GROUND + 20, lane * 512 + 0.5))) launch(List.of(p), lane, TEAM, true);
@@ -527,7 +556,7 @@ final class Arena implements Listener, TabExecutor {
     boolean teleport(Player p, Location to) {
         moving.add(p.getUniqueId());
         try {
-            return p.teleport(to);
+            return OpCape.off(p).teleport(to);
         } finally {
             moving.remove(p.getUniqueId());
         }
@@ -808,7 +837,7 @@ final class Arena implements Listener, TabExecutor {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onTeleport(PlayerTeleportEvent e) {
         Player p = e.getPlayer();
-        if (moving.contains(p.getUniqueId())) return;
+        if (moving.contains(p.getUniqueId()) || plugin.cameraMoves(p)) return;
         boolean into = e.getTo().getWorld() == world && e.getFrom().getWorld() != world;
         if (playing(p) || into && !p.hasPermission(YnovCampusPlugin.ADMIN)) e.setCancelled(true);
     }

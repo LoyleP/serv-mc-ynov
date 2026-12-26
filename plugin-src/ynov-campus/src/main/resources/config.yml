@@ -334,7 +334,7 @@ messages:
   shop-sell-hint: "<gray>Pour <white>échanger</white> contre des Ycoins : clic droit sur l'objet, ou va au stand <white>Ycoins</white>."
   board-carry: "<gold>Tu portes le panneau. <gray>Vise pour le déplacer · molette : taille · accroupi + molette : distance · F : tourner · clic gauche : pencher (accroupi = sens inverse) · <white>clic droit pour le poser</white>."
   board-carry-bar: "<gold>Taille {size} · {distance} m · Tourner {angle}° · Pencher {tilt}°  <white>· clic droit : poser"
-  board-jeux: "<gold><b>MINI-JEUX</b></gold><newline><white>Viens jouer dans la caverne !<newline><newline><red><b>Arène</b></red> : combats en équipe<newline><green><b>Blackjack</b></green> : bats le croupier<newline><light_purple><b>Roulette</b></light_purple> : mise sur ton numéro<newline><newline><aqua>Descends et entre dans un portail bleu"
+  board-jeux: "<gold><b>MINI-JEUX</b></gold><newline><white>Viens jouer dans la caverne !<newline><newline><red><b>Arène</b></red> : combats en équipe<newline><green><b>Blackjack</b></green> : bats le croupier<newline><light_purple><b>Roulette</b></light_purple> : mise sur ton numéro<newline><yellow><b>Échecs</b></yellow> : contre un joueur ou l'ordinateur<newline><newline><aqua>Descends et entre dans un portail bleu"
   board-placed: "<green>Panneau posé. <gray>/campus shop board move à côté pour le reprendre."
   shop-bought: "<green>Acheté : <white>{lots} x {item}</white> pour <white>{coins}</white>."
   shop-mystery: "<gold>La boîte mystère contenait : <white>{item}</white> !"

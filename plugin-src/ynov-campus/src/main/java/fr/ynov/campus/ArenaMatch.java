@@ -351,6 +351,7 @@ final class ArenaMatch {
     private int playStart;
     private int wave;
     private long order;
+    private double focus;
     private boolean firstBlood;
     private boolean weakened;
     final List<Champ> champs = new ArrayList<>();
@@ -490,7 +491,7 @@ final class ArenaMatch {
         if (humans().stream().allMatch(o -> o.kit != null)) begin();
     }
 
-    private void begin() {
+    void begin() {
         if (phase != Phase.SELECT) return;
         phase = Phase.PLAY;
         playStart = now;
@@ -1747,6 +1748,26 @@ final class ArenaMatch {
 
     private int kills(Side side) {
         return champs.stream().filter(c -> c.side == side).mapToInt(c -> c.kills).sum();
+    }
+
+    /** Where to look along the lane: the biggest group of champions, a fighting one first. */
+    double focus() {
+        if (phase == Phase.SELECT) return 0;
+        double best = 0, at = focus;
+        for (Champ c : champs) {
+            if (c.dead || c.gone) continue;
+            double sum = 0, n = 0;
+            for (Champ o : champs) {
+                if (o.dead || o.gone || o.distance(c) > 14) continue;
+                sum += o.loc().getX();
+                n++;
+            }
+            double score = n + (now - c.lastFight < 60 ? 3 : 0) + (Math.abs(sum / n - focus) < 10 ? 1.5 : 0); // stays on a fight rather than jump
+            if (score <= best) continue;
+            best = score;
+            at = sum / n;
+        }
+        return focus = at;
     }
 
     /** The match in one line, for the bar shown to everyone who is not playing. */

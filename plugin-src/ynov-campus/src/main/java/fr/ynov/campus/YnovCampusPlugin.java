@@ -87,7 +87,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private Arena arena;
     private Blackjack blackjack;
     private Roulette roulette;
+    private Chess chess;
     private GamePortals portals;
+    private GameCamera camera;
+    private SpawnLights lamps;
+    private NightSky sky;
+    private OpCape cape;
     private BuildCarry buildCarry;
     private boolean lobbyMode;
     private boolean singleMode; // one server: the lobby is an area of the survival world
@@ -197,8 +202,24 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 } catch (SQLException | RuntimeException e) {
                     getLogger().log(java.util.logging.Level.SEVERE, "Roulette disabled", e);
                 }
+                try {
+                    chess = new Chess(this);
+                    getServer().getPluginManager().registerEvents(chess, this);
+                } catch (RuntimeException e) {
+                    getLogger().log(java.util.logging.Level.SEVERE, "Chess disabled", e);
+                }
+                cape = new OpCape(this);
+                getServer().getPluginManager().registerEvents(cape, this);
                 portals = new GamePortals(this);
                 getServer().getPluginManager().registerEvents(portals, this);
+                camera = new GameCamera(this);
+                getServer().getPluginManager().registerEvents(camera, this);
+                try {
+                    lamps = new SpawnLights(this);
+                    sky = new NightSky(this);
+                } catch (IOException | RuntimeException e) {
+                    getLogger().log(java.util.logging.Level.SEVERE, "Spawn lamps or night sky disabled", e);
+                }
                 try {
                     if (getConfig().getBoolean("arena-enabled")) {
                         arena = new Arena(this);
@@ -269,9 +290,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (buildCarry != null) buildCarry.stopAll();
         if (podium != null) podium.stopAll();
         if (onboarding != null) onboarding.glow().clear();
+        if (cape != null) cape.clear();
         if (portals != null) portals.stop();
+        if (camera != null) camera.stop();
         if (blackjack != null) blackjack.stop();
         if (roulette != null) roulette.stop();
+        if (chess != null) chess.stop();
         if (slots != null) slots.stopAll();
         if (arena != null) arena.stop();
         if (quests != null && store != null) quests.stop();
@@ -493,6 +517,18 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 && Math.abs(l.getX() - c.getX()) <= r && Math.abs(l.getZ() - c.getZ()) <= r;
     }
 
+    /** The plaza with its cliffs and trees: falling from the lamp parkour does not hurt. */
+    private boolean nearSpawn(Location l) {
+        Location c = lobbyLocation();
+        return c != null && c.getWorld().equals(l.getWorld())
+                && Math.abs(l.getX() - c.getX()) <= 48 && Math.abs(l.getZ() - c.getZ()) <= 48;
+    }
+
+    /** True for a part of the floating lamps around the spawn. */
+    boolean isSpawnLamp(Location l) {
+        return lamps != null && lamps.covers(l);
+    }
+
     /** Lobby restrictions apply: the whole lobby server, or the lobby area of a single-world server. */
     private boolean lobbyRules(org.bukkit.entity.HumanEntity player) {
         return lobbyMode || (singleMode && inLobbyArea(player.getLocation()));
@@ -500,7 +536,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     private void toLobby(Player player) {
         Location l = lobbyLocation();
-        if (l != null) player.teleportAsync(l);
+        if (l != null) OpCape.off(player).teleportAsync(l);
     }
 
     private boolean isMenuCompass(ItemStack item) {
@@ -570,8 +606,27 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         return roulette;
     }
 
+    Chess chess() {
+        return chess;
+    }
+
+    /** True for someone at a table or in the arena. */
+    boolean inGame(Player p) {
+        return arena != null && arena.playing(p) || blackjack != null && blackjack.playing(p) || roulette != null && roulette.playing(p)
+                || chess != null && chess.playing(p);
+    }
+
     Arena arena() {
         return arena;
+    }
+
+    boolean watching(Player p) {
+        return camera != null && camera.watching(p);
+    }
+
+    /** True while the camera itself moves this player into or out of a game's world. */
+    boolean cameraMoves(Player p) {
+        return camera != null && camera.moves(p);
     }
 
     Coins coins() {
@@ -820,7 +875,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                     sendToCampus(player, c); // first time: also makes the campus their respawn point
                 } else {
                     spawnFor(c).thenAccept(loc -> {
-                        if (loc != null) sync(() -> player.teleportAsync(loc));
+                        if (loc != null) sync(() -> OpCape.off(player).teleportAsync(loc));
                     });
                 }
                 Bukkit.getScheduler().runTaskLater(this, () -> portalBusy.remove(uuid), 60L);
@@ -843,7 +898,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private void sendToCampus(Player player, Campus chosen) {
         spawnFor(chosen).thenCompose(loc -> loc == null
                         ? CompletableFuture.completedFuture(false)
-                        : player.teleportAsync(loc).thenApply(ok -> {
+                        : OpCape.off(player).teleportAsync(loc).thenApply(ok -> {
                             if (ok) sync(() -> player.setRespawnLocation(loc, true));
                             return ok;
                         }))
@@ -879,7 +934,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (entry.spawned()) return;
         spawnFor(chosen).thenCompose(loc -> loc == null
                         ? CompletableFuture.completedFuture(false)
-                        : player.teleportAsync(loc).thenApply(ok -> {
+                        : OpCape.off(player).teleportAsync(loc).thenApply(ok -> {
                             if (ok) sync(() -> player.setRespawnLocation(loc, true));
                             return ok;
                         }))
@@ -951,7 +1006,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         Location spawn = lobbyLocation();
         for (Player p : Bukkit.getOnlinePlayers()) {
             Location at = p.getLocation();
-            if (List.of("arene", "casino", "roulette").contains(at.getWorld().getName())) continue;
+            if (List.of("arene", "casino", "roulette", "echecs").contains(at.getWorld().getName())) continue;
             if (spawn != null && at.getWorld() == spawn.getWorld() && at.distanceSquared(spawn) < 100 * 100) continue;
             if (afk != null && afk.isAfk(p) || onboardCurrent(p) != Onboarding.DONE) continue;
             p.sendMessage(msg("hub-reminder"));
@@ -1231,7 +1286,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     /** Single mode: nobody takes damage in the lobby area and no monster spawns there. */
     @EventHandler(ignoreCancelled = true)
     public void onLobbyDamage(EntityDamageEvent event) {
-        if (singleMode && event.getEntity() instanceof Player && inLobbyArea(event.getEntity().getLocation())) {
+        if (singleMode && event.getEntity() instanceof Player && (inLobbyArea(event.getEntity().getLocation())
+                || event.getCause() == EntityDamageEvent.DamageCause.FALL && nearSpawn(event.getEntity().getLocation()))) {
             event.setCancelled(true);
         }
     }
@@ -1737,6 +1793,18 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             case "portail" -> {
                 if (portals == null) sender.sendMessage("Portals are not enabled here.");
                 else portals.admin(sender, args);
+            }
+            case "camera" -> {
+                if (camera == null) sender.sendMessage("Cameras are not enabled here.");
+                else camera.admin(sender, args);
+            }
+            case "lampes" -> {
+                if (lamps == null) sender.sendMessage("The spawn lamps are not enabled here.");
+                else lamps.admin(sender, args);
+            }
+            case "ciel" -> {
+                if (sky == null) sender.sendMessage("The night sky is not enabled here.");
+                else sky.admin(sender, args);
             }
             case "podium" -> {
                 if (podium == null) sender.sendMessage("The podium is not enabled here.");

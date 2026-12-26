@@ -28,7 +28,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * What the roulette and the blackjack share, so that they look alike: a world of their own, the same room, the same low
+ * What the roulette, the blackjack and the chess share, so that they look alike: a world of their own, the same room, the same low
  * table with its cloth, cells and buttons. The furniture is made of displays that exist only while someone is there.
  */
 abstract class CasinoGame {
@@ -105,6 +105,16 @@ abstract class CasinoGame {
         world.setTime(18000);
     }
 
+    /** Keeps a room loaded while only bots are in it: its furniture would vanish otherwise. */
+    void keep(Room r, boolean on) {
+        for (int x = r.cx + r.west >> 4; x <= r.cx + r.east >> 4; x++) {
+            for (int z = -1; z <= 0; z++) {
+                if (on) world.addPluginChunkTicket(x, z, plugin);
+                else world.removePluginChunkTicket(x, z, plugin);
+            }
+        }
+    }
+
     static Component mm(String s) {
         return MM.deserialize(s);
     }
@@ -133,7 +143,7 @@ abstract class CasinoGame {
         }
     }
 
-    private void set(int x, int y, int z, Material m) {
+    void set(int x, int y, int z, Material m) {
         Block b = world.getBlockAt(x, y, z);
         if (b.getType() != m) b.setType(m, false);
     }
@@ -196,7 +206,7 @@ abstract class CasinoGame {
         return text(r, s.at(world, a, b - lines * 0.125 * size, high), size, text);
     }
 
-    private TextDisplay text(Room r, Location at, double size, String text) {
+    TextDisplay text(Room r, Location at, double size, String text) {
         TextDisplay d = spawn(at, TextDisplay.class, e -> {
             e.text(mm(text));
             e.setAlignment(TextDisplay.TextAlignment.CENTER);
