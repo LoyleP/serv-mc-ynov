@@ -1,6 +1,11 @@
 # YnovCampus configuration.
 # Install the same jar on the lobby and the survival server; only "mode" differs.
-mode: lobby                 # lobby | survival
+mode: lobby                 # lobby | survival | single
+# single = one server, one world (e.g. a hosted panel). The lobby is an area of the world: /campus setlobby where you
+# stand, and each campus spawn is a red 3x3 pad placed by /campus mark <id|all>. No proxy, no lobby server.
+lobby-radius: 16            # single: protected, no damage, no monsters within this many blocks of the lobby spot
+spawn-portal-radius: 100    # single: nether portals within this many blocks of the lobby spot lead to the player's campus
+marker-protect-radius: 8    # single: protected area around each campus pad
 lobby-server: lobby         # server names as written in velocity.toml
 survival-server: survival
 
@@ -89,6 +94,28 @@ travel:
   warmup-seconds: 5         # standing still before leaving; moving or taking damage cancels
   combat-seconds: 15        # refused this long after hitting or being hit by a player
   no-pvp-on-islands: true   # nobody can kill players arriving on a campus island
+  reminder-minutes: 20      # chat reminder about /hub, for players away from the spawn (0 = off)
+
+# Ycoins (YC), the shop currency. Balances live in the plugin database.
+coins:
+  quest-multiplier: 2       # quest points x this = coins (15-30 pts -> 30-60 YC)
+  per-active-hour: 10
+  event-win: 150            # to every player of the winning campus
+
+# /sethome, /home, /tpa, /back, /spawn: same warm-up as /hub, no cooldown.
+casino:                     # slot machines (/campus casino place <bet>) blackjack and roulette (blue portals)
+  bets: [10, 50, 100]       # allowed bets, one per machine
+  roulette-max-plein: 50    # highest bet on one number; a bet on n numbers can go n times higher
+  daily-loss-cap: 500       # a player can lose at most this per day (net); operators have no limit
+  cooldown-seconds: 3
+  min-playtime-minutes: 60  # new players cannot play before this much play time
+  jackpot-share: 0.03       # part of each bet added to the shared jackpot
+  jackpot-seed: 500         # the jackpot restarts from this after a win
+  jackpot-points: 100       # ranking points for the winner's campus
+
+homes:
+  max: 3                    # homes per player (admins: no limit)
+  tpa-expire-seconds: 60    # a /tpa request is forgotten after this
 
 # Chat. <campus> = coloured campus tag, <name> = player name, <message> = what they typed (plain text: players
 # cannot use colours or links). The campus channel (/cc) is per server.
@@ -130,6 +157,21 @@ discord:
   boss-kills: true
   events: true
 
+# Ready-made events for the launcher menu (/event start, admins). key: a-z, 0-9, - (18 max); type mine|kill|fish;
+# targets: blocks (mine) or mobs (kill), empty for fish = any catch; daily-cap 0 = no limit per player.
+event-presets:
+  - { key: diamants, title: "Chasse aux diamants", type: mine, targets: [DIAMOND_ORE, DEEPSLATE_DIAMOND_ORE], icon: DIAMOND, daily-cap: 0 }
+  - { key: fer, title: "Ruée vers le fer", type: mine, targets: [IRON_ORE, DEEPSLATE_IRON_ORE], icon: RAW_IRON, daily-cap: 0 }
+  - { key: or, title: "Fièvre de l'or", type: mine, targets: [GOLD_ORE, DEEPSLATE_GOLD_ORE, NETHER_GOLD_ORE], icon: RAW_GOLD, daily-cap: 0 }
+  - { key: netherite, title: "Débris antiques", type: mine, targets: [ANCIENT_DEBRIS], icon: ANCIENT_DEBRIS, daily-cap: 0 }
+  - { key: zombies, title: "Invasion zombie", type: kill, targets: [ZOMBIE, ZOMBIE_VILLAGER, HUSK, DROWNED], icon: ROTTEN_FLESH, daily-cap: 0 }
+  - { key: squelettes, title: "Chasse aux squelettes", type: kill, targets: [SKELETON, STRAY, BOGGED], icon: BONE, daily-cap: 0 }
+  - { key: creepers, title: "Opération creeper", type: kill, targets: [CREEPER], icon: GUNPOWDER, daily-cap: 0 }
+  - { key: araignees, title: "Toiles et araignées", type: kill, targets: [SPIDER, CAVE_SPIDER], icon: STRING, daily-cap: 0 }
+  - { key: endermen, title: "Chasse aux endermen", type: kill, targets: [ENDERMAN], icon: ENDER_PEARL, daily-cap: 0 }
+  - { key: monstres, title: "Nuit des monstres", type: kill, targets: [ZOMBIE, HUSK, DROWNED, SKELETON, STRAY, BOGGED, CREEPER, SPIDER, CAVE_SPIDER, ENDERMAN, WITCH, SLIME, PHANTOM], icon: IRON_SWORD, daily-cap: 0 }
+  - { key: peche, title: "Concours de pêche", type: fish, targets: [], icon: FISHING_ROD, daily-cap: 0 }
+
 # Rewards of the events created in game with /campus event create (1st, 2nd, 3rd campus...).
 event-default-rewards: [500, 300, 150]
 
@@ -167,6 +209,19 @@ afk:
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).
+# Campus territories (survival): one square per campus, placed at random on land by /campus territories generate.
+# Inside, only that campus (and ops) can break, place, or use doors, chests and the like. The hub stays free.
+territories:
+  size: 2000              # side of each square, in blocks
+  gap: 1000               # at least this much free land between two territories
+  min-distance: 2500      # territory centres this far from the hub at least...
+  max-distance: 9000      # ...and at most this far
+  land-ratio: 0.8         # share of the square that must be land (no ocean or river)
+  max-tries: 4000
+  hub: { x: 16, z: -116, free-radius: 300 }   # free circle around the hub and shop
+  fixed:                  # campuses that do not move: territory centre, and their pad (spawn) if set
+    bordeaux: { x: -1014, z: -86, spawn-x: -64, spawn-z: -86 }
+
 leaderboard:
   enabled: true
   season: "2026-2027"      # starting season; once changed in game (/campus season set), the game's choice wins
@@ -205,17 +260,21 @@ campuses:
 messages:
   menu-title: "<dark_blue>Choisis ton campus"
   compass-name: "<gold>Choisir mon campus"
-  chosen: "<green>Campus choisi : <white>{campus}<green>. Direction le survival !"
+  chosen: "<green>Tu rejoins le campus <white>{campus}<green> !"
+  portal-hint: "<gold>Passe dans un des portails du spawn pour rejoindre le campus <white>{campus}</white> !"
+  hub-reminder: "<gold>Envie d'acheter des <white><b>ressources</b></white> ou de jouer aux <white><b>mini-jeux</b></white> ? Tape <click:run_command:'/hub'><hover:show_text:'Aller au spawn'><white><u>/hub</u></white></hover></click> pour revenir au spawn."
+  portal-no-campus: "<yellow>Choisis d'abord ton campus."
+  portal-sell-first: "<gold>Avant de partir, vends ton or au marchand <white>Ycoins</white> du spawn : ce sont tes premiers Ycoins !"
   locked: "<red>Tu as déjà commencé l'aventure avec un autre campus. Demande à un admin pour en changer."
-  already: "<gray>Ton campus : <white>{campus}<gray>. Tape <white>/play<gray> pour rejoindre le survival."
-  no-campus: "<red>Choisis d'abord ton campus dans le lobby."
-  welcome: "<green>Bienvenue dans la zone <white>{campus}<green> !"
-  error: "<red>Erreur interne, réessaie dans un instant."
+  already: "<gray>Ton campus : <white>{campus}<gray>."
+  no-campus: "<red>Choisis d'abord ton campus."
+  welcome: "<green>Te voilà sur le territoire de <white>{campus}<green> !"
+  error: "<red>Petit souci, réessaie dans un instant."
   points-earned: "<gold>+{points} pts pour {campus}"
   ranking-title: "<gold><bold>Classement des campus</bold> <gray>({season}, {mode})"
   ranking-line-top: "<yellow>{rank}. <white>{campus} <gold>{score} pts <dark_gray>· {members} membres"
   ranking-line: "<gray>{rank}. <white>{campus} <gray>{score} pts <dark_gray>· {members} membres"
-  ranking-mine: "<gray>Ta contribution cette saison : <white>{points} pts<gray>. Détail d'un campus : <white>/classement <id>"
+  ranking-mine: "<gray>Ta contribution cette saison : <white>{points} pts<gray>. Voir un campus : <white>/classement <campus>"
   ranking-campus-title: "<gold><bold>{campus}</bold> <gray>· meilleurs joueurs ({season})"
   ranking-player: "<gray>{rank}. <white>{player} <gold>{points} pts"
   ranking-empty: "<gray>Encore personne : à toi de jouer !"
@@ -223,24 +282,24 @@ messages:
   ranking-disabled: "<gray>Le classement n'est pas activé."
   ranking-loading: "<gray>Classement en cours de chargement..."
   mod-no-permission: "<red>Réservé aux modérateurs."
-  mod-report-usage: "<red>Usage : <white>/report <pseudo> <raison>"
+  mod-report-usage: "<red>Utilise : <white>/report <pseudo> <raison>"
   mod-report-self: "<red>Tu ne peux pas te signaler toi-même."
   mod-report-wait: "<red>Attends encore {time} avant un nouveau signalement."
   mod-report-sent: "<green>Signalement #{id} envoyé aux modérateurs. Merci !"
   mod-report-alert: "<gold>[Signalement #{id}] <white>{reporter} <gray>signale <white>{target} <gray>({server}) : <white>{reason}"
   mod-open-reports: "<gold>{count} signalement(s) en attente : <white>/reports"
-  mod-reports-usage: "<red>Usage : <white>/reports</white>, <white>/reports close <id> [note]</white>, <white>/reports tp <id>"
+  mod-reports-usage: "<red>Utilise : <white>/reports</white>, <white>/reports close <id> [note]</white>, <white>/reports tp <id>"
   mod-reports-empty: "<green>Aucun signalement en attente."
   mod-reports-line: "<gold>#{id} <gray>[{server}, il y a {ago}] <white>{reporter} <gray>→ <white>{target} <gray>: {reason}"
   mod-report-closed: "<green>Signalement #{id} clos."
   mod-report-unknown: "<red>Signalement #{id} introuvable ou déjà clos."
-  mod-report-other-server: "<red>Ce signalement a été fait sur {server} : va sur ce serveur pour t'y téléporter."
-  mod-mute-usage: "<red>Usage : <white>/mute <pseudo> <durée : 30m, 2h, 7d, perm> <raison>"
-  mod-tempban-usage: "<red>Usage : <white>/tempban <pseudo> <durée : 30m, 2h, 7d> <raison>"
-  mod-ban-usage: "<red>Usage : <white>/ban <pseudo> <raison>"
-  mod-unmute-usage: "<red>Usage : <white>/unmute <pseudo>"
-  mod-unban-usage: "<red>Usage : <white>/unban <pseudo>"
-  mod-history-usage: "<red>Usage : <white>/sanctions <pseudo>"
+  mod-report-other-server: "<red>Ce signalement vient d'un autre serveur ({server}) : impossible de s'y téléporter."
+  mod-mute-usage: "<red>Utilise : <white>/mute <pseudo> <durée : 30m, 2h, 7d, perm> <raison>"
+  mod-tempban-usage: "<red>Utilise : <white>/tempban <pseudo> <durée : 30m, 2h, 7d> <raison>"
+  mod-ban-usage: "<red>Utilise : <white>/ban <pseudo> <raison>"
+  mod-unmute-usage: "<red>Utilise : <white>/unmute <pseudo>"
+  mod-unban-usage: "<red>Utilise : <white>/unban <pseudo>"
+  mod-history-usage: "<red>Utilise : <white>/sanctions <pseudo>"
   mod-bad-duration: "<red>Durée invalide. Exemples : 30m, 2h, 1d12h, 7d, 2w (max 1 an), perm."
   mod-unknown-player: "<red>Joueur inconnu : {player} (il doit s'être déjà connecté)."
   mod-protected: "<red>Seul un admin peut sanctionner un modérateur."
@@ -249,28 +308,72 @@ messages:
   mod-nothing-to-lift: "<gray>{player} n'a pas de sanction de ce type en cours."
   mod-history-empty: "<gray>Aucune sanction pour {player}."
   mod-history-line: "<gray>[{type}] <white>{reason} <gray>par {by}, il y a {ago}, {until} ({state})"
-  mod-you-are-muted: "<red>Tu es muet ({until}). Raison : {reason}"
+  mod-you-are-muted: "<red>Tu ne peux plus écrire dans le chat ({until}). Raison : {reason}"
   mod-ban-screen: "<red><bold>Tu es banni du serveur Minecraft Ynov</bold></red>\n\n<gray>Raison : <white>{reason}</white>\n<gray>Durée : <white>{until}</white>\n\n<gray>Contestation : contacte un admin sur le Discord."
-  travel-lobby: "<gray>Dans le lobby, tape <white>/play</white> pour rejoindre le survival."
-  travel-visit-usage: "<gray>Usage : <white>/visit <campus></white>. Campus : <white>{campuses}"
+  travel-lobby: "<gray>Choisis d'abord ton campus pour te téléporter."
+  travel-visit-usage: "<gray>Utilise : <white>/visit <campus></white>. Campus : <white>{campuses}"
   travel-already: "<red>Une téléportation est déjà en cours."
   travel-in-combat: "<red>Tu es en combat : attends quelques secondes."
   travel-cooldown: "<red>Prochaine téléportation possible dans {time}."
-  travel-warmup: "<gold>Téléportation vers {campus} dans {seconds} s, ne bouge pas..."
+  travel-warmup: "<gold>Ne bouge pas : téléportation vers {campus} dans {seconds} s..."
   travel-cancelled-move: "<red>Téléportation annulée : tu as bougé."
   travel-cancelled-damage: "<red>Téléportation annulée : tu as pris des dégâts."
-  travel-arrived: "<green>Bienvenue sur l'île de {campus} !"
+  travel-arrived: "<green>Bienvenue chez {campus} !"
+  travel-arrived-place: "<green>Arrivé : {place}."
+  coins-balance: "<gold>Ton solde : <white>{coins}"
+  coins-balance-other: "<gold>Solde de {player} : <white>{coins}"
+  coins-welcome: "<gold>Bienvenue ! Tu reçois <white>{coins}</white> pour démarrer. Tape <white>/solde</white> pour voir ton argent."
+  coins-pay-usage: "<gray>Utilise : <white>/pay <joueur> <montant></white> (montant entier, 1 à 1 000 000)."
+  coins-pay-self: "<red>Tu ne peux pas te payer toi-même."
+  coins-unknown-player: "<red>Joueur introuvable (il doit être connecté)."
+  coins-not-enough: "<red>Tu n'as pas assez de Ycoins."
+  coins-paid: "<green>Tu as envoyé <white>{coins}</white> à {player}."
+  coins-earned: "<gold>+{coins}"
+  coins-received: "<green>{player} t'a envoyé <white>{coins}</white>."
+  shop-no-spawn: "<red>La boutique n'est pas encore ouverte."
+  shop-sell-hint: "<gray>Pour <white>échanger</white> contre des Ycoins : clic droit sur l'objet, ou va au stand <white>Ycoins</white>."
+  board-carry: "<gold>Tu portes le panneau. <gray>Vise pour le déplacer · molette : taille · accroupi + molette : distance · F : tourner · clic gauche : pencher (accroupi = sens inverse) · <white>clic droit pour le poser</white>."
+  board-carry-bar: "<gold>Taille {size} · {distance} m · Tourner {angle}° · Pencher {tilt}°  <white>· clic droit : poser"
+  board-jeux: "<gold><b>MINI-JEUX</b></gold><newline><white>Viens jouer dans la caverne !<newline><newline><red><b>Arène</b></red> : combats en équipe<newline><green><b>Blackjack</b></green> : bats le croupier<newline><light_purple><b>Roulette</b></light_purple> : mise sur ton numéro<newline><newline><aqua>Descends et entre dans un portail bleu"
+  board-placed: "<green>Panneau posé. <gray>/campus shop board move à côté pour le reprendre."
+  shop-bought: "<green>Acheté : <white>{lots} x {item}</white> pour <white>{coins}</white>."
+  shop-mystery: "<gold>La boîte mystère contenait : <white>{item}</white> !"
+  shop-sold: "<green>Échangé contre <white>{coins}</white>."
+  shop-full: "<red>Pas assez de place dans ton inventaire."
+  shop-limit: "<red>Plus de stock pour cet objet. Reviens plus tard !"
+  shop-not-sold: "<red>La boutique ne vend pas cet objet."
+  shop-not-bought: "<red>La boutique n'échange pas cet objet."
+  shop-not-enough-items: "<red>Il t'en faut au moins {amount} (sans nom ni enchantement)."
+  shop-nothing-to-sell: "<gray>Rien à échanger dans ton inventaire."
+  home-set: "<green>Maison <white>{name}</white> enregistrée ici."
+  home-deleted: "<gray>Maison <white>{name}</white> supprimée."
+  home-none: "<gray>Tu n'as pas encore de maison : tape <white>/sethome</white> là où tu veux revenir."
+  home-unknown: "<red>Maison inconnue. Tes maisons : <white>{homes}"
+  home-list: "<gray>Tes maisons ({count}/{max}) : <white>{homes}"
+  home-limit: "<red>Tu as déjà {max} maisons : supprime-en une avec <white>/delhome <nom></white>."
+  home-bad-name: "<red>Nom de maison : lettres, chiffres, - ou _, 16 caractères maximum."
+  home-not-here: "<red>Impossible de placer une maison ici."
+  home-no-spawn: "<red>Le spawn n'est pas encore défini."
+  tpa-usage: "<gray>Utilise : <white>/tpa <joueur></white> (aller vers lui) ou <white>/tpahere <joueur></white> (le faire venir)."
+  tpa-sent: "<gray>Demande envoyée à <white>{player}</white>."
+  tpa-received: "<gold>{player} veut se téléporter vers toi. <white>/tpaccept</white> ou <white>/tpdeny</white> ({seconds} s)."
+  tpa-received-here: "<gold>{player} veut que tu viennes à lui. <white>/tpaccept</white> ou <white>/tpdeny</white> ({seconds} s)."
+  tpa-accepted: "<green>{player} a accepté la téléportation."
+  tpa-denied: "<gray>Demande de {player} refusée."
+  tpa-denied-by: "<red>{player} a refusé ta demande."
+  tpa-none: "<gray>Aucune demande de téléportation en attente."
+  back-none: "<gray>Aucune position précédente."
   cc-no-campus: "<red>Choisis d'abord ton campus pour utiliser le chat de campus."
   cc-no-command: "<red>Un message de campus ne peut pas commencer par /."
-  cc-on: "<gold>Chat de campus activé : tes messages ne vont qu'à ton campus. <white>/cc</white> pour revenir au chat général."
+  cc-on: "<gold>Chat de campus activé. <white>/cc</white> pour revenir au chat général."
   cc-off: "<gray>Retour au chat général."
   event-chunk-full: "<red>Trop de ces blocs ont déjà été posés dans ce coin : pose-le un peu plus loin."
   event-admin-usage: "<gray>/campus event list\n/campus event create <id> <mine|kill|fish> <cibles,séparées,par,virgules|any> <now|2027-01-11T18:00> <durée: 2h, 7d> <plafond/jour, 0 = aucun> <titre...>\n/campus event stop <id> <dark_gray>(fin maintenant, avec récompenses)\n<gray>/campus event cancel <id> <dark_gray>(annulé, sans récompense)"
   event-admin-invalid: "<red>Événement refusé : {reason}."
   event-admin-exists: "<red>L'identifiant {id} est déjà utilisé : prends-en un autre."
   event-admin-unknown: "<red>Aucun événement en cours ou à venir avec l'identifiant {id} (voir /campus event list)."
-  event-admin-survival-only: "<red>Arrête l'événement depuis le survival : c'est lui qui compte la progression."
-  event-admin-created: "<green>Événement {title} créé : du {start} au {end}. Les deux serveurs le voient dans la minute."
+  event-admin-survival-only: "<red>Cet événement ne peut pas être arrêté d'ici."
+  event-admin-created: "<green>Événement {title} créé : du {start} au {end}."
   event-admin-stopped: "<green>Événement {title} arrêté, récompenses données."
   event-admin-cancelled: "<green>Événement {title} annulé, aucune récompense."
   event-cancelled: "<gold>L'événement {title} a été annulé par l'équipe."
@@ -281,7 +384,7 @@ messages:
   season-changed: "<gold><bold>Nouvelle saison : {season} !</bold> <white>Le classement des campus repart de zéro. Bonne chance !"
   event-none: "<gray>Aucun événement inter-campus prévu pour le moment."
   event-next: "<gold>Prochain événement : <white>{title}</white> ({goal}), à partir de {start}."
-  event-started: "<gold><bold>Événement inter-campus :</bold> <white>{title}</white> ! <gray>Objectif : {goal}. Jusqu'à {end}. <white>/event</white> pour le classement."
+  event-started: "<gold><bold>Événement :</bold> <white>{title}</white> ! <gray>Objectif : {goal}. Jusqu'à {end}. <white>/event</white> pour le classement."
   event-finished: "<gold><bold>Fin de l'événement {title} !</bold> <white>{results}"
   event-current: "<gold>{title} <gray>({goal}) : encore {left}. Récompenses : {rewards} points."
   event-campus-line: "<gray>{rank}. <white>{campus} <gray>: {amount}"
@@ -295,9 +398,9 @@ messages:
   quest-footer: "<dark_gray>Les blocs posés par des joueurs et les monstres de spawner ne comptent pas."
   quest-done: "<gold>Quête terminée : <white>{title}</white> ! <green>+{points} points pour {campus}."
   quest-loading: "<gray>Tes quêtes se chargent, réessaie dans une seconde."
-  quest-lobby: "<gray>Les quêtes du jour se font en survival : tape <white>/play</white>."
+  quest-lobby: "<gray>Choisis d'abord ton campus pour faire les quêtes du jour."
   quest-off: "<gray>Les quêtes du jour sont désactivées."
-  profile-usage: "<gray>Usage : <white>/profil [pseudo]"
+  profile-usage: "<gray>Utilise : <white>/profil [pseudo]"
   profile-unknown: "<red>{player} n'a pas encore choisi de campus (ou n'est jamais venu)."
   profile-title: "<gold><bold>{player}</bold></gold><green>{verified}</green> <gray>— {campus}, {online}"
   profile-points: "<gray>Saison {season} : <white>{points} points</white>, {rank}e de son campus sur {of}"
@@ -309,11 +412,11 @@ messages:
   chat-muted: "<red>Doucement ! Tu pourras reparler dans {seconds} s."
   chat-repeated: "<red>Tu as déjà envoyé ce message."
   verify-timeout: "<red>Tu n'as pas vérifié ton adresse Ynov à temps. Reconnecte-toi quand tu as accès à tes mails."
-  sent-back-failed: "<red>Tu ne peux pas encore accéder au survival. Reconnecte-toi et passe par le lobby."
+  sent-back-failed: "<red>Tu ne peux pas encore jouer. Reconnecte-toi et choisis ton campus."
   verify-prompt: "<gold>Bienvenue ! Vérifie que tu es étudiant Ynov : tape <white>/verify prenom.nom@{domain}</white>, puis <white>/verify <code></white> avec le code reçu par mail."
-  verify-required: "<red>Vérifie d'abord ton adresse Ynov dans le lobby avec <white>/verify</white>."
+  verify-required: "<red>Vérifie d'abord ton adresse Ynov avec <white>/verify</white>."
   verify-chat: "<red>Le chat s'ouvre une fois ton adresse Ynov vérifiée (<white>/verify</white>)."
-  verify-lobby-only: "<red>La vérification se fait dans le lobby."
+  verify-lobby-only: "<red>Tu ne peux pas faire la vérification ici."
   verify-disabled: "<gray>La vérification n'est pas activée sur ce serveur."
   verify-already: "<green>Ton adresse Ynov est déjà vérifiée."
   verify-bad-email: "<red>Adresse invalide. Exemple : <white>/verify prenom.nom@ynov.com"
@@ -329,3 +432,9 @@ messages:
   verify-no-code: "<red>Aucun code en attente. Commence par <white>/verify prenom.nom@ynov.com"
   verify-email-taken: "<red>Cette adresse a déjà vérifié un autre compte Minecraft. Contacte un admin si c'est une erreur."
   verify-success: "<green>Adresse vérifiée, bienvenue ! Choisis maintenant ton campus."
+
+# Players never shown on the Ycoins podium.
+podium-hidden: [Arthurfdv]
+
+# The one-lane team arena (/arene). false hides it completely.
+arena-enabled: true

@@ -139,6 +139,13 @@ final class EventRules {
             return counted;
         }
 
+        /** Progress of one event not saved yet, per campus (for the live standings). */
+        synchronized Map<String, Long> pendingByCampus(String eventId) {
+            Map<String, Long> out = new HashMap<>();
+            pending.getOrDefault(eventId, Map.of()).forEach((k, v) -> out.merge(k.campus(), v, Long::sum));
+            return out;
+        }
+
         synchronized Map<String, Map<Key, Long>> drain() {
             Map<String, Map<Key, Long>> out = new HashMap<>(pending);
             pending.clear();

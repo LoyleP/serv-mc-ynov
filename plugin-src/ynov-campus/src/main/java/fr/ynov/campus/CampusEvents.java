@@ -15,10 +15,17 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.title.Title;
+
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.command.Command;
@@ -35,6 +42,12 @@ import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
@@ -161,6 +174,7 @@ final class CampusEvents implements Listener, CommandExecutor {
         if (plugin.lobbyMode()) return; // progress and closing happen in survival only
         Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, this::flush, 600L, 600L);
         Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, this::tick, 200L, 1200L);
+        Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, this::hudTick, 100L, 100L);
     }
 
     void stop() {
@@ -182,10 +196,14 @@ final class CampusEvents implements Listener, CommandExecutor {
         long now = System.currentTimeMillis();
         for (EventRules.Def d : live()) {
             if (d.activeAt(now) && announced.add(d.id()) && now - d.start() < 5 * 60_000L) {
-                plugin.sync(() -> Bukkit.broadcast(plugin.msg("event-started", "title", d.title(),
-                        "goal", goal(d), "end", date(d.end()))));
+                plugin.sync(() -> {
+                    Bukkit.broadcast(plugin.msg("event-started", "title", d.title(), "goal", goal(d), "end", date(d.end())));
+                    fanfare(Component.text("Événement : " + d.title(), NamedTextColor.GOLD, TextDecoration.BOLD),
+                            Component.text(capitalize(goal(d)) + " · " + Durations.human(d.end() - System.currentTimeMillis()),
+                                    NamedTextColor.WHITE), Sound.EVENT_RAID_HORN, Sound.BLOCK_BELL_USE);
+                });
                 if (plugin.getConfig().getBoolean("discord.events", true)) {
-                    plugin.discord("\uD83C\uDFC1 **\u00C9v\u00E9nement inter-campus : " + DiscordWebhook.escape(d.title())
+                    plugin.announce("\uD83C\uDFC1 **\u00C9v\u00E9nement inter-campus : " + DiscordWebhook.escape(d.title())
                             + "** \u2014 " + DiscordWebhook.escape(goal(d)) + ", jusqu'au " + date(d.end()) + ".");
                 }
             }
@@ -201,6 +219,7 @@ final class CampusEvents implements Listener, CommandExecutor {
         switch (sub) {
             case "list" -> onCommand(sender, null, "event", new String[] {"list"});
             case "create" -> create(sender, args);
+            case "start", "launch" -> openLauncher(sender);
             case "stop", "cancel" -> {
                 if (args.length < 3) {
                     sender.sendMessage(plugin.msg("event-admin-usage"));
@@ -278,6 +297,10 @@ final class CampusEvents implements Listener, CommandExecutor {
                     plugin.audit(sender, "created event " + def.id() + " (" + def.type() + " " + def.targets() + ", "
                             + date(def.start()) + " -> " + date(def.end()) + ", cap " + def.dailyCap() + ")");
                     reloadDefs();
+                    if (!plugin.lobbyMode()) {
+                        tick(); // an event started now is announced at once, not at the next minute
+                        hudTick();
+                    }
                 }
                 plugin.sync(() -> sender.sendMessage(ok
                         ? plugin.msg("event-admin-created", "title", def.title(), "start", date(def.start()),
@@ -327,10 +350,22 @@ final class CampusEvents implements Listener, CommandExecutor {
             if (summary.isEmpty()) summary = "aucun participant";
             if (store.finish(d.id(), plugin.season(), rewards, summary)) {
                 plugin.getLogger().info("[event] " + d.id() + " closed: " + summary);
+                long best = totals.values().stream().mapToLong(Long::longValue).max().orElse(0);
+                if (best > 0 && plugin.coins() != null) {
+                    plugin.coins().eventWon(d.id(), totals.entrySet().stream()
+                            .filter(e -> e.getValue() == best).map(Map.Entry::getKey).toList());
+                }
                 String s = summary;
-                plugin.sync(() -> Bukkit.broadcast(plugin.msg("event-finished", "title", d.title(), "results", s)));
+                String winner = rewards.isEmpty() ? null : campusName(rewards.keySet().iterator().next());
+                plugin.sync(() -> {
+                    Bukkit.broadcast(plugin.msg("event-finished", "title", d.title(), "results", s));
+                    fanfare(Component.text("Fin : " + d.title(), NamedTextColor.GOLD, TextDecoration.BOLD),
+                            Component.text(winner == null ? "Aucun participant" : "Victoire de " + winner + " !",
+                                    NamedTextColor.WHITE), Sound.UI_TOAST_CHALLENGE_COMPLETE,
+                            Sound.ENTITY_FIREWORK_ROCKET_TWINKLE);
+                });
                 if (plugin.getConfig().getBoolean("discord.events", true)) {
-                    plugin.discord("\uD83C\uDFC6 **Fin de l'\u00E9v\u00E9nement " + DiscordWebhook.escape(d.title())
+                    plugin.announce("\uD83C\uDFC6 **Fin de l'\u00E9v\u00E9nement " + DiscordWebhook.escape(d.title())
                             + "** : " + DiscordWebhook.escape(s));
                 }
             }
@@ -496,6 +531,10 @@ final class CampusEvents implements Listener, CommandExecutor {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         long now = System.currentTimeMillis();
+        if (args.length > 0 && args[0].equalsIgnoreCase("start") && sender.hasPermission(YnovCampusPlugin.ADMIN)) {
+            openLauncher(sender);
+            return true;
+        }
         if (args.length > 0 && args[0].equalsIgnoreCase("list")) {
             List<EventRules.Def> all = defs;
             if (all.isEmpty()) sender.sendMessage(plugin.msg("event-none"));
@@ -546,5 +585,212 @@ final class CampusEvents implements Listener, CommandExecutor {
             }
         });
         return true;
+    }
+
+    // ---------------------------------------------------------------- live HUD and launcher (admins)
+
+    private final BossBar hud = BossBar.bossBar(Component.empty(), 1f, BossBar.Color.PURPLE, BossBar.Overlay.PROGRESS);
+    private final Set<UUID> hudShown = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Every 5 s (async): the running event, its time left and the top 3 campuses, live, at the top of the screen. */
+    private void hudTick() {
+        EventRules.Def d = current();
+        if (d == null) {
+            if (!hudShown.isEmpty()) plugin.sync(this::hideHud);
+            return;
+        }
+        Map<String, Long> totals;
+        try {
+            totals = new java.util.HashMap<>(store.campusTotals(d.id()));
+        } catch (SQLException e) {
+            return;
+        }
+        progress.pendingByCampus(d.id()).forEach((c, v) -> totals.merge(c, v, Long::sum));
+        List<Map.Entry<String, Long>> ranked = new ArrayList<>(totals.entrySet());
+        ranked.removeIf(e -> e.getValue() <= 0);
+        ranked.sort(Map.Entry.<String, Long>comparingByValue().reversed());
+        long now = System.currentTimeMillis();
+        Component text = Component.text("⚑ " + d.title(), NamedTextColor.GOLD, TextDecoration.BOLD)
+                .append(Component.text("  " + Durations.human(Math.max(0, d.end() - now)), NamedTextColor.WHITE)
+                        .decoration(TextDecoration.BOLD, false));
+        String[] medals = {"\uD83E\uDD47", "\uD83E\uDD48", "\uD83E\uDD49"};
+        if (ranked.isEmpty()) {
+            text = text.append(Component.text("  ·  personne n'a encore marqué", NamedTextColor.GRAY)
+                    .decoration(TextDecoration.BOLD, false));
+        }
+        for (int i = 0; i < Math.min(3, ranked.size()); i++) {
+            text = text.append(Component.text("  " + medals[i] + " " + campusName(ranked.get(i).getKey()) + " "
+                    + ranked.get(i).getValue(), i == 0 ? NamedTextColor.YELLOW : NamedTextColor.WHITE)
+                    .decoration(TextDecoration.BOLD, false));
+        }
+        float left = d.end() <= d.start() ? 0f : (float) (d.end() - now) / (d.end() - d.start());
+        Component shown = text;
+        plugin.sync(() -> {
+            hud.name(shown);
+            hud.progress(Math.max(0f, Math.min(1f, left)));
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (hudShown.add(p.getUniqueId())) p.showBossBar(hud);
+            }
+            hudShown.removeIf(id -> Bukkit.getPlayer(id) == null);
+        });
+    }
+
+    private void hideHud() {
+        for (UUID id : hudShown) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null) p.hideBossBar(hud);
+        }
+        hudShown.clear();
+    }
+
+    /** A title in the middle of every screen and a sound, at the start and end of an event (main thread). */
+    private static void fanfare(Component title, Component subtitle, Sound... sounds) {
+        Title t = Title.title(title, subtitle, Title.Times.times(java.time.Duration.ofMillis(500),
+                java.time.Duration.ofSeconds(4), java.time.Duration.ofSeconds(1)));
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            p.showTitle(t);
+            // MASTER: heard even by players who turned other sound categories down; on the player, so it is never distant
+            for (Sound sound : sounds) p.playSound(p, sound, org.bukkit.SoundCategory.MASTER, 1f, 1f);
+        }
+    }
+
+    private static String capitalize(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /** A ready-made event from config.yml (event-presets). */
+    private record Preset(String key, String title, EventRules.Type type, List<String> targets, Material icon, int cap) {}
+
+    private static final String[][] DURATIONS = {
+            {"15m", "15 minutes"}, {"30m", "30 minutes"}, {"1h", "1 heure"}, {"2h", "2 heures"},
+            {"1d", "1 jour"}, {"3d", "3 jours"}, {"7d", "7 jours"}};
+
+    private List<Preset> presets() {
+        List<Preset> out = new ArrayList<>();
+        for (Map<?, ?> m : plugin.getConfig().getMapList("event-presets")) {
+            try {
+                String key = String.valueOf(m.get("key"));
+                if (!key.matches("[a-z0-9-]{1,18}")) throw new IllegalArgumentException("key");
+                EventRules.Type type = EventRules.Type.valueOf(String.valueOf(m.get("type")).toUpperCase(Locale.ROOT));
+                List<String> targets = m.get("targets") instanceof List<?> l
+                        ? l.stream().map(o -> String.valueOf(o).toUpperCase(Locale.ROOT)).toList() : List.of();
+                Material icon = Material.matchMaterial(String.valueOf(m.get("icon")));
+                int cap = m.get("daily-cap") == null ? 0 : Integer.parseInt(String.valueOf(m.get("daily-cap")));
+                out.add(new Preset(key, String.valueOf(m.get("title")), type, targets,
+                        icon == null || !icon.isItem() ? Material.PAPER : icon, cap));
+            } catch (RuntimeException e) {
+                plugin.getLogger().warning("Event preset ignored: " + m);
+            }
+        }
+        return out;
+    }
+
+    private static final class Launcher implements InventoryHolder {
+        final List<Preset> presets;
+        final Preset chosen;
+        Inventory inventory;
+
+        Launcher(List<Preset> presets, Preset chosen) {
+            this.presets = presets;
+            this.chosen = chosen;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
+
+    private static ItemStack icon(Material m, Component name, List<Component> lore) {
+        ItemStack item = new ItemStack(m);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(name.decoration(TextDecoration.ITALIC, false));
+        meta.lore(lore.stream().map(c -> c.decoration(TextDecoration.ITALIC, false)).toList());
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    /** /event start or /campus event start: pick a ready-made event, then a duration; it starts at once. */
+    void openLauncher(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(plugin.msg("event-admin-usage"));
+            return;
+        }
+        if (plugin.lobbyMode()) {
+            sender.sendMessage(plugin.msg("event-admin-survival-only"));
+            return;
+        }
+        List<Preset> all = presets();
+        Launcher l = new Launcher(all, null);
+        Inventory inv = Bukkit.createInventory(l, 27, Component.text("Lancer un événement"));
+        l.inventory = inv;
+        EventRules.Def running = current();
+        for (int i = 0; i < Math.min(all.size(), 18); i++) {
+            Preset p = all.get(i);
+            EventRules.Def tmp = new EventRules.Def(p.key(), p.title(), p.type(), Set.copyOf(p.targets()), 0, 1, p.cap(),
+                    List.of());
+            inv.setItem(i, icon(p.icon(), Component.text(p.title(), NamedTextColor.GOLD), List.of(
+                    Component.text(capitalize(goal(tmp)), NamedTextColor.GRAY),
+                    Component.text(p.cap() > 0 ? "Max " + p.cap() + " par joueur et par jour" : "Sans limite par joueur",
+                            NamedTextColor.DARK_GRAY),
+                    Component.text("Clic : choisir la durée", NamedTextColor.YELLOW))));
+        }
+        if (running != null) {
+            inv.setItem(22, icon(Material.BARRIER, Component.text("Arrêter : " + running.title(), NamedTextColor.RED),
+                    List.of(Component.text("Clic : terminer maintenant et donner les récompenses", NamedTextColor.GRAY),
+                            Component.text("Shift-clic : annuler sans récompense", NamedTextColor.DARK_GRAY))));
+        }
+        player.openInventory(inv);
+    }
+
+    private void openDurations(Player player, Launcher from, Preset p) {
+        Launcher l = new Launcher(from.presets, p);
+        Inventory inv = Bukkit.createInventory(l, 9, Component.text(p.title() + " : durée"));
+        l.inventory = inv;
+        for (int i = 0; i < DURATIONS.length; i++) {
+            inv.setItem(i, icon(Material.CLOCK, Component.text(DURATIONS[i][1], NamedTextColor.GOLD),
+                    List.of(Component.text("Clic : lancer maintenant", NamedTextColor.YELLOW))));
+        }
+        inv.setItem(8, icon(Material.ARROW, Component.text("Retour", NamedTextColor.GRAY), List.of()));
+        player.openInventory(inv);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onLauncherClick(InventoryClickEvent event) {
+        if (!(event.getInventory().getHolder() instanceof Launcher l)) return;
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player) || !player.hasPermission(YnovCampusPlugin.ADMIN)) return;
+        if (event.getClickedInventory() != event.getView().getTopInventory()) return;
+        int slot = event.getRawSlot();
+        if (l.chosen == null) {
+            if (slot == 22 && event.getCurrentItem() != null) {
+                EventRules.Def running = current();
+                player.closeInventory();
+                if (running != null) {
+                    admin(player, new String[] {"event", event.isShiftClick() ? "cancel" : "stop", running.id()});
+                }
+            } else if (slot < Math.min(l.presets.size(), 18)) {
+                openDurations(player, l, l.presets.get(slot));
+            }
+            return;
+        }
+        if (slot == 8) {
+            openLauncher(player);
+            return;
+        }
+        if (slot >= DURATIONS.length) return;
+        Preset p = l.chosen;
+        String id = p.key() + "-" + DateTimeFormatter.ofPattern("yyMMddHHmm").format(java.time.LocalDateTime.now(zone));
+        List<String> args = new ArrayList<>(List.of("event", "create", id, p.type().name().toLowerCase(Locale.ROOT),
+                p.targets().isEmpty() ? "any" : String.join(",", p.targets()), "now", DURATIONS[slot][0],
+                String.valueOf(p.cap())));
+        args.addAll(Arrays.asList(p.title().split(" ")));
+        player.closeInventory();
+        create(player, args.toArray(String[]::new));
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onLauncherDrag(InventoryDragEvent event) {
+        if (event.getInventory().getHolder() instanceof Launcher) event.setCancelled(true);
     }
 }

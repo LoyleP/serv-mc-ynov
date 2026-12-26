@@ -159,15 +159,15 @@ final class CampusStore implements AutoCloseable {
     }
 
     private Connection connect() throws SQLException {
-        Connection c = user == null || user.isEmpty()
+        if (url.startsWith(SQLITE)) {
+            java.util.Properties p = new java.util.Properties();
+            p.setProperty("transaction_mode", "IMMEDIATE"); // two transactions at once wait for each other instead of failing
+            p.setProperty("busy_timeout", "5000");
+            return DriverManager.getConnection(url, p);
+        }
+        return user == null || user.isEmpty()
                 ? DriverManager.getConnection(url)
                 : DriverManager.getConnection(url, user, password);
-        if (url.startsWith(SQLITE)) {
-            try (Statement s = c.createStatement()) {
-                s.execute("PRAGMA busy_timeout=5000");
-            }
-        }
-        return c;
     }
 
     Entry get(UUID uuid) throws SQLException {

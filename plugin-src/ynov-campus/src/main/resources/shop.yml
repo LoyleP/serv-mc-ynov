@@ -1,0 +1,462 @@
+# Prix de la boutique globale. Généré depuis le tableur « Global shop price list » : modifier ici, puis /shop reload.
+# buy = prix payé par le joueur pour <amount> objets, sell = prix rendu pour <amount> objets (absent = non proposé).
+currency: { name: "Ycoins", short: "YC" }
+
+stalls:
+  construction: { name: "Construction", profession: MASON }
+  nourriture: { name: "Nourriture et agriculture", profession: FARMER }
+  ressources: { name: "Minerais et ressources", profession: TOOLSMITH }
+  outils: { name: "Outils, combat et redstone", profession: WEAPONSMITH }
+  special: { name: "Spécial", profession: LIBRARIAN }
+  revente: { name: "Ycoins", profession: CARTOGRAPHER }
+
+items:
+  cobblestone:
+    stall: construction
+    name: "Pierre (cobblestone)"
+    material: COBBLESTONE
+    amount: 64
+    buy: 32
+    sell: 8
+    saturates: true
+  oak-log:
+    stall: construction
+    name: "Bûches de chêne"
+    material: OAK_LOG
+    amount: 16
+    buy: 24
+    sell: 8
+    saturates: true
+  dark-oak-log:
+    stall: construction
+    name: "Bûches de chêne noir"
+    material: DARK_OAK_LOG
+    amount: 16
+    buy: 28
+    sell: 8
+    speciality: strasbourg
+  sand:
+    stall: construction
+    name: "Sable"
+    material: SAND
+    amount: 64
+    buy: 24
+    sell: 8
+    speciality: montpellier
+  glass:
+    stall: construction
+    name: "Verre"
+    material: GLASS
+    amount: 16
+    buy: 20
+    speciality: paris-ouest
+  bricks:
+    stall: construction
+    name: "Briques"
+    material: BRICKS
+    amount: 32
+    buy: 48
+    speciality: lille
+  stone-bricks:
+    stall: construction
+    name: "Pierre taillée (briques)"
+    material: STONE_BRICKS
+    amount: 32
+    buy: 40
+    speciality: rouen
+  pink-terracotta:
+    stall: construction
+    name: "Terre cuite rose"
+    material: PINK_TERRACOTTA
+    amount: 16
+    buy: 32
+    speciality: toulouse
+  concrete:
+    stall: construction
+    name: "Béton (couleur au choix)"
+    choose: [WHITE_CONCRETE, ORANGE_CONCRETE, MAGENTA_CONCRETE, LIGHT_BLUE_CONCRETE, YELLOW_CONCRETE, LIME_CONCRETE, PINK_CONCRETE, GRAY_CONCRETE, LIGHT_GRAY_CONCRETE, CYAN_CONCRETE, PURPLE_CONCRETE, BLUE_CONCRETE, BROWN_CONCRETE, GREEN_CONCRETE, RED_CONCRETE, BLACK_CONCRETE]
+    amount: 16
+    buy: 40
+    speciality: paris-est
+  purple-concrete:
+    stall: construction
+    name: "Béton violet (lavande)"
+    material: PURPLE_CONCRETE
+    amount: 16
+    buy: 40
+    speciality: aix
+  quartz-block:
+    stall: construction
+    name: "Bloc de quartz"
+    material: QUARTZ_BLOCK
+    amount: 16
+    buy: 96
+    sell: 32
+  deepslate-bricks:
+    stall: construction
+    name: "Briques d'ardoise des abîmes"
+    material: DEEPSLATE_BRICKS
+    amount: 16
+    buy: 48
+  copper-block:
+    stall: construction
+    name: "Bloc de cuivre"
+    material: COPPER_BLOCK
+    amount: 8
+    buy: 120
+    sell: 40
+  glowstone:
+    stall: construction
+    name: "Pierre lumineuse"
+    material: GLOWSTONE
+    amount: 16
+    buy: 64
+    sell: 20
+  sea-lantern:
+    stall: construction
+    name: "Lanterne aquatique"
+    material: SEA_LANTERN
+    amount: 8
+    buy: 80
+    speciality: nice-sophia
+  moss-block:
+    stall: construction
+    name: "Bloc de mousse"
+    material: MOSS_BLOCK
+    amount: 16
+    buy: 32
+  bread:
+    stall: nourriture
+    name: "Pain"
+    material: BREAD
+    amount: 16
+    buy: 24
+    sell: 6
+  cooked-beef:
+    stall: nourriture
+    name: "Steak cuit"
+    material: COOKED_BEEF
+    amount: 16
+    buy: 48
+    sell: 16
+    speciality: lyon
+  golden-carrot:
+    stall: nourriture
+    name: "Carottes dorées"
+    material: GOLDEN_CARROT
+    amount: 16
+    buy: 160
+    sell: 48
+  cookie:
+    stall: nourriture
+    name: "Cookies"
+    material: COOKIE
+    amount: 32
+    buy: 32
+    speciality: nantes
+  cake:
+    stall: nourriture
+    name: "Gâteau"
+    material: CAKE
+    amount: 1
+    buy: 40
+  sweet-berries:
+    stall: nourriture
+    name: "Baies sucrées"
+    material: SWEET_BERRIES
+    amount: 32
+    buy: 16
+    sell: 4
+    speciality: bordeaux
+  wheat-seeds:
+    stall: nourriture
+    name: "Graines de blé"
+    material: WHEAT_SEEDS
+    amount: 32
+    buy: 8
+    speciality: rennes
+  carrot:
+    stall: nourriture
+    name: "Carottes"
+    material: CARROT
+    amount: 16
+    buy: 16
+    sell: 4
+    saturates: true
+  potato:
+    stall: nourriture
+    name: "Pommes de terre"
+    material: POTATO
+    amount: 16
+    buy: 16
+    sell: 4
+    saturates: true
+  sugar-cane:
+    stall: nourriture
+    name: "Canne à sucre"
+    material: SUGAR_CANE
+    amount: 16
+    buy: 24
+    sell: 8
+  bone-meal:
+    stall: nourriture
+    name: "Poudre d'os"
+    material: BONE_MEAL
+    amount: 32
+    buy: 32
+    sell: 8
+  cocoa-beans:
+    stall: nourriture
+    name: "Fèves de cacao"
+    material: COCOA_BEANS
+    amount: 16
+    buy: 32
+  nether-wart:
+    stall: nourriture
+    name: "Verrues du Nether"
+    material: NETHER_WART
+    amount: 16
+    buy: 64
+    sell: 16
+  coal:
+    stall: ressources
+    name: "Charbon"
+    material: COAL
+    amount: 16
+    buy: 48
+    sell: 16
+    saturates: true
+  copper-ingot:
+    stall: ressources
+    name: "Lingots de cuivre"
+    material: COPPER_INGOT
+    amount: 32
+    buy: 64
+    sell: 24
+  iron-ingot:
+    stall: ressources
+    name: "Lingots de fer"
+    material: IRON_INGOT
+    amount: 16
+    buy: 192
+    sell: 64
+  gold-ingot:
+    stall: ressources
+    name: "Lingots d'or"
+    material: GOLD_INGOT
+    amount: 16
+    buy: 256
+    sell: 80
+  redstone:
+    stall: ressources
+    name: "Redstone"
+    material: REDSTONE
+    amount: 32
+    buy: 96
+    sell: 24
+    speciality: connect
+  lapis-lazuli:
+    stall: ressources
+    name: "Lapis-lazuli"
+    material: LAPIS_LAZULI
+    amount: 32
+    buy: 96
+    sell: 24
+  diamond:
+    stall: ressources
+    name: "Diamant"
+    material: DIAMOND
+    amount: 1
+    buy: 200
+    sell: 60
+    daily-rate: true
+  emerald:
+    stall: ressources
+    name: "Émeraude"
+    material: EMERALD
+    amount: 1
+    buy: 60
+    sell: 20
+    daily-rate: true
+  ancient-debris:
+    stall: ressources
+    name: "Débris antiques"
+    material: ANCIENT_DEBRIS
+    amount: 1
+    sell: 450
+    daily-rate: true
+  blaze-rod:
+    stall: ressources
+    name: "Bâtons de blaze"
+    material: BLAZE_ROD
+    amount: 4
+    buy: 120
+    sell: 32
+  ghast-tear:
+    stall: ressources
+    name: "Larme de ghast"
+    material: GHAST_TEAR
+    amount: 1
+    buy: 80
+    sell: 24
+  ender-pearl:
+    stall: ressources
+    name: "Perles de l'Ender"
+    material: ENDER_PEARL
+    amount: 4
+    buy: 120
+    sell: 30
+  shulker-shell:
+    stall: ressources
+    name: "Carapaces de shulker"
+    material: SHULKER_SHELL
+    amount: 2
+    sell: 200
+  iron-pickaxe:
+    stall: outils
+    name: "Pioche en fer"
+    material: IRON_PICKAXE
+    amount: 1
+    buy: 120
+  iron-sword:
+    stall: outils
+    name: "Épée en fer"
+    material: IRON_SWORD
+    amount: 1
+    buy: 100
+  iron-armor:
+    stall: outils
+    name: "Armure en fer (4 pièces)"
+    give: [IRON_HELMET, IRON_CHESTPLATE, IRON_LEGGINGS, IRON_BOOTS]
+    amount: 1
+    buy: 480
+  shield:
+    stall: outils
+    name: "Bouclier"
+    material: SHIELD
+    amount: 1
+    buy: 60
+  bow:
+    stall: outils
+    name: "Arc"
+    material: BOW
+    amount: 1
+    buy: 80
+  arrow:
+    stall: outils
+    name: "Flèches"
+    material: ARROW
+    amount: 64
+    buy: 64
+    sell: 8
+  fishing-rod:
+    stall: outils
+    name: "Canne à pêche"
+    material: FISHING_ROD
+    amount: 1
+    buy: 30
+  shears:
+    stall: outils
+    name: "Cisailles"
+    material: SHEARS
+    amount: 1
+    buy: 40
+  repeater:
+    stall: outils
+    name: "Répéteurs"
+    material: REPEATER
+    amount: 4
+    buy: 40
+  piston:
+    stall: outils
+    name: "Pistons"
+    material: PISTON
+    amount: 4
+    buy: 80
+  observer:
+    stall: outils
+    name: "Observateurs"
+    material: OBSERVER
+    amount: 4
+    buy: 80
+  hopper:
+    stall: outils
+    name: "Entonnoirs"
+    material: HOPPER
+    amount: 4
+    buy: 200
+    sell: 60
+  rail:
+    stall: outils
+    name: "Rails"
+    material: RAIL
+    amount: 32
+    buy: 120
+  name-tag:
+    stall: special
+    name: "Étiquette"
+    material: NAME_TAG
+    amount: 1
+    buy: 150
+  saddle:
+    stall: special
+    name: "Selle"
+    material: SADDLE
+    amount: 1
+    buy: 120
+  lead:
+    stall: special
+    name: "Laisses"
+    material: LEAD
+    amount: 4
+    buy: 60
+  experience-bottle:
+    stall: special
+    name: "Fioles d'expérience"
+    material: EXPERIENCE_BOTTLE
+    amount: 16
+    buy: 200
+    golden-hour-discount: true
+  firework-rocket:
+    stall: special
+    name: "Fusées (élytres)"
+    material: FIREWORK_ROCKET
+    amount: 32
+    buy: 96
+  music-disc:
+    stall: special
+    name: "Disque de musique (au hasard)"
+    random: [MUSIC_DISC_13, MUSIC_DISC_CAT, MUSIC_DISC_BLOCKS, MUSIC_DISC_CHIRP, MUSIC_DISC_FAR, MUSIC_DISC_MALL, MUSIC_DISC_MELLOHI, MUSIC_DISC_STAL, MUSIC_DISC_STRAD, MUSIC_DISC_WARD, MUSIC_DISC_11, MUSIC_DISC_WAIT, MUSIC_DISC_OTHERSIDE, MUSIC_DISC_PIGSTEP, MUSIC_DISC_RELIC, MUSIC_DISC_CREATOR, MUSIC_DISC_PRECIPICE]
+    amount: 1
+    buy: 250
+  totem-of-undying:
+    stall: special
+    name: "Totem d'immortalité"
+    material: TOTEM_OF_UNDYING
+    amount: 1
+    buy: 1500
+    limit: { per: week, scope: server, amount: 3 }
+  mystery-box:
+    stall: special
+    name: "Boîte mystère"
+    mystery: true
+    amount: 1
+    buy: 100
+    limit: { per: day, scope: player, amount: 5 }
+
+# Twists (voir docs/boutique.md).
+twists:
+  deal-of-the-day: { discount: 0.40 }
+  daily-rate: { spread: 0.30 }
+  saturation: { per-stack: 0.02, floor: 0.50 }
+  golden-hour: { from: "21:00", to: "22:00", sell-bonus: 0.25, discount: 0.25 }
+  speciality: { discount: 0.25 }
+  underdog: { discount: 0.15 }      # campus dernier au classement de la semaine
+  leader-tax: { surcharge: 0.10 }   # campus premier au classement de la semaine
+  timezone: Europe/Paris
+
+mystery-box:   # poids sur 100
+  common: { weight: 60, items: [IRON_INGOT x8, BREAD x16, GOLDEN_CARROT x4, ARROW x32] }
+  rare:   { weight: 30, items: [DIAMOND x1, ENDER_PEARL x4, EXPERIENCE_BOTTLE x8] }
+  epic:   { weight: 9,  items: [DIAMOND x3, NAME_TAG x1, GOLDEN_APPLE x2] }
+  jackpot: { weight: 1, items: [ELYTRA x1] }
