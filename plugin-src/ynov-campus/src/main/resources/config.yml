@@ -94,6 +94,7 @@ travel:
   warmup-seconds: 5         # standing still before leaving; moving or taking damage cancels
   combat-seconds: 15        # refused this long after hitting or being hit by a player
   no-pvp-on-islands: true   # nobody can kill players arriving on a campus island
+  reminder-minutes: 20      # chat reminder about /hub, for players away from the spawn (0 = off)
 
 # Ycoins (YC), the shop currency. Balances live in the plugin database.
 coins:
@@ -102,9 +103,10 @@ coins:
   event-win: 150            # to every player of the winning campus
 
 # /sethome, /home, /tpa, /back, /spawn: same warm-up as /hub, no cooldown.
-casino:                     # slot machines (/campus casino place <bet>) and blackjack (blue portal)
+casino:                     # slot machines (/campus casino place <bet>) blackjack and roulette (blue portals)
   bets: [10, 50, 100]       # allowed bets, one per machine
-  daily-loss-cap: 500       # a player can lose at most this per day (net)
+  roulette-max-plein: 50    # highest bet on one number; a bet on n numbers can go n times higher
+  daily-loss-cap: 500       # a player can lose at most this per day (net); operators have no limit
   cooldown-seconds: 3
   min-playtime-minutes: 60  # new players cannot play before this much play time
   jackpot-share: 0.03       # part of each bet added to the shared jackpot
@@ -260,6 +262,7 @@ messages:
   compass-name: "<gold>Choisir mon campus"
   chosen: "<green>Tu rejoins le campus <white>{campus}<green> !"
   portal-hint: "<gold>Passe dans un des portails du spawn pour rejoindre le campus <white>{campus}</white> !"
+  hub-reminder: "<gold>Envie d'acheter des <white><b>ressources</b></white> ou de jouer aux <white><b>mini-jeux</b></white> ? Tape <click:run_command:'/hub'><hover:show_text:'Aller au spawn'><white><u>/hub</u></white></hover></click> pour revenir au spawn."
   portal-no-campus: "<yellow>Choisis d'abord ton campus."
   portal-sell-first: "<gold>Avant de partir, vends ton or au marchand <white>Ycoins</white> du spawn : ce sont tes premiers Ycoins !"
   locked: "<red>Tu as déjà commencé l'aventure avec un autre campus. Demande à un admin pour en changer."
@@ -331,7 +334,7 @@ messages:
   shop-sell-hint: "<gray>Pour <white>échanger</white> contre des Ycoins : clic droit sur l'objet, ou va au stand <white>Ycoins</white>."
   board-carry: "<gold>Tu portes le panneau. <gray>Vise pour le déplacer · molette : taille · accroupi + molette : distance · F : tourner · clic gauche : pencher (accroupi = sens inverse) · <white>clic droit pour le poser</white>."
   board-carry-bar: "<gold>Taille {size} · {distance} m · Tourner {angle}° · Pencher {tilt}°  <white>· clic droit : poser"
-  board-jeux: "<gold><b>MINI-JEUX</b></gold><newline><white>Viens jouer dans la caverne !<newline><newline><red><b>Arène</b></red> : combats en équipe<newline><green><b>Blackjack</b></green> : bats le croupier<newline><newline><aqua>Descends et entre dans un portail bleu"
+  board-jeux: "<gold><b>MINI-JEUX</b></gold><newline><white>Viens jouer dans la caverne !<newline><newline><red><b>Arène</b></red> : combats en équipe<newline><green><b>Blackjack</b></green> : bats le croupier<newline><light_purple><b>Roulette</b></light_purple> : mise sur ton numéro<newline><newline><aqua>Descends et entre dans un portail bleu"
   board-placed: "<green>Panneau posé. <gray>/campus shop board move à côté pour le reprendre."
   shop-bought: "<green>Acheté : <white>{lots} x {item}</white> pour <white>{coins}</white>."
   shop-mystery: "<gold>La boîte mystère contenait : <white>{item}</white> !"

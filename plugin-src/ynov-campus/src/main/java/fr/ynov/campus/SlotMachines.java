@@ -92,7 +92,7 @@ final class SlotMachines implements Listener {
     private final Map<UUID, Long> lastSpin = new ConcurrentHashMap<>();
     private final Set<UUID> spinning = ConcurrentHashMap.newKeySet();
     private final List<Long> bets;
-    private final long dailyCap, seed, jackpotPoints;
+    private final long seed, jackpotPoints;
     private final int cooldownMs, minPlayMinutes;
     private final double share;
     private final ZoneId zone;
@@ -102,7 +102,6 @@ final class SlotMachines implements Listener {
         this.plugin = plugin;
         var c = plugin.getConfig();
         this.bets = c.getLongList("casino.bets").isEmpty() ? List.of(10L, 50L, 100L) : c.getLongList("casino.bets");
-        this.dailyCap = c.getLong("casino.daily-loss-cap", 500);
         this.cooldownMs = c.getInt("casino.cooldown-seconds", 3) * 1000;
         this.minPlayMinutes = c.getInt("casino.min-playtime-minutes", 60);
         this.share = c.getDouble("casino.jackpot-share", 0.03);
@@ -326,11 +325,11 @@ final class SlotMachines implements Listener {
         lastSpin.put(p.getUniqueId(), now);
         m.busy = true;
         UUID uid = p.getUniqueId();
-        long dayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli();
+        long dayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli(), cap = plugin.lossCap(p);
         plugin.async(() -> {
             CasinoStore.Result r;
             try {
-                r = store.spin(uid, m.bet, dailyCap, dayStart, share, seed);
+                r = store.spin(uid, m.bet, cap, dayStart, share, seed);
                 jackpot = store.jackpot();
             } catch (SQLException e) {
                 plugin.getLogger().warning("casino spin failed: " + e.getMessage());
@@ -348,7 +347,7 @@ final class SlotMachines implements Listener {
                     m.busy = false;
                     spinning.remove(uid);
                     p.sendMessage(r.status() == CasinoStore.Status.NOT_ENOUGH ? plugin.msg("coins-not-enough")
-                            : Component.text("Tu as atteint ta limite de pertes du jour (" + CoinStore.format(dailyCap)
+                            : Component.text("Tu as atteint ta limite de pertes du jour (" + CoinStore.format(cap)
                                     + "). Reviens demain !", NamedTextColor.RED));
                     return;
                 }
@@ -462,7 +461,8 @@ final class SlotMachines implements Listener {
         p.sendMessage(Component.text("2 étoiles du Nether = x" + SlotOdds.TWO_CAMPUS, NamedTextColor.WHITE));
         p.sendMessage(Component.text("3 étoiles du Nether = JACKPOT (" + CoinStore.format(jackpot) + ")",
                 NamedTextColor.YELLOW, TextDecoration.BOLD));
-        p.sendMessage(Component.text("Pertes max : " + CoinStore.format(dailyCap) + " par jour.", NamedTextColor.GRAY));
+        long cap = plugin.lossCap(p);
+        if (cap > 0) p.sendMessage(Component.text("Pertes max : " + CoinStore.format(cap) + " par jour.", NamedTextColor.GRAY));
     }
 
     /** Region rules that block mobs must not block the machines. */

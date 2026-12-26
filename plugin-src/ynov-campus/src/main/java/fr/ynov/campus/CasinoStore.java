@@ -97,7 +97,7 @@ final class CasinoStore {
         }
     }
 
-    /** Net loss on the machines and at blackjack since a time (0 if the player is ahead). */
+    /** Net loss on the machines, at blackjack and at roulette since a time (0 if the player is ahead). */
     static long lossSince(Connection c, UUID player, long since) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement("SELECT COALESCE(SUM(coins), 0) FROM coin_log WHERE uuid = ? "
                 + "AND kind IN (?, ?) AND at >= ?")) {

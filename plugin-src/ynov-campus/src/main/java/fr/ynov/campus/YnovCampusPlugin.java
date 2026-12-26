@@ -86,6 +86,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     /** Null on the lobby server, or if its world could not be created. */
     private Arena arena;
     private Blackjack blackjack;
+    private Roulette roulette;
     private GamePortals portals;
     private BuildCarry buildCarry;
     private boolean lobbyMode;
@@ -190,6 +191,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 } catch (SQLException | RuntimeException e) {
                     getLogger().log(java.util.logging.Level.SEVERE, "Blackjack disabled", e);
                 }
+                try {
+                    roulette = new Roulette(this);
+                    getServer().getPluginManager().registerEvents(roulette, this);
+                } catch (SQLException | RuntimeException e) {
+                    getLogger().log(java.util.logging.Level.SEVERE, "Roulette disabled", e);
+                }
                 portals = new GamePortals(this);
                 getServer().getPluginManager().registerEvents(portals, this);
                 try {
@@ -244,6 +251,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (lobbyMode || singleMode) {
             Bukkit.getScheduler().runTaskTimer(this, this::refreshBoard, 100L, 1200L);
         }
+        long reminder = getConfig().getLong("travel.reminder-minutes", 20) * 1200;
+        if (singleMode && reminder > 0) Bukkit.getScheduler().runTaskTimer(this, this::remindHub, reminder, reminder);
         if (!lobbyMode) {
             Bukkit.getScheduler().runTaskTimer(this, this::playtimeTick, 1200L, 1200L);
             Bukkit.getScheduler().runTaskTimerAsynchronously(this, this::flushPoints, 600L, 600L);
@@ -262,6 +271,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (onboarding != null) onboarding.glow().clear();
         if (portals != null) portals.stop();
         if (blackjack != null) blackjack.stop();
+        if (roulette != null) roulette.stop();
         if (slots != null) slots.stopAll();
         if (arena != null) arena.stop();
         if (quests != null && store != null) quests.stop();
@@ -547,8 +557,17 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         return onboarding == null ? Onboarding.DONE : onboarding.current(p);
     }
 
+    /** Highest net loss per day in the casino games, 0 for no limit: operators have none. */
+    long lossCap(Player p) {
+        return p.hasPermission(ADMIN) ? 0 : getConfig().getLong("casino.daily-loss-cap", 500);
+    }
+
     Blackjack blackjack() {
         return blackjack;
+    }
+
+    Roulette roulette() {
+        return roulette;
     }
 
     Arena arena() {
@@ -924,6 +943,18 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             }
         } else if (dead instanceof Monster && !dead.fromMobSpawner()) {
             award(killer, PointsLedger.Source.MOB, false);
+        }
+    }
+
+    /** Tells players about /hub, unless they are at the spawn, in a mini-game, AFK or still in the onboarding. */
+    private void remindHub() {
+        Location spawn = lobbyLocation();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            Location at = p.getLocation();
+            if (List.of("arene", "casino", "roulette").contains(at.getWorld().getName())) continue;
+            if (spawn != null && at.getWorld() == spawn.getWorld() && at.distanceSquared(spawn) < 100 * 100) continue;
+            if (afk != null && afk.isAfk(p) || onboardCurrent(p) != Onboarding.DONE) continue;
+            p.sendMessage(msg("hub-reminder"));
         }
     }
 

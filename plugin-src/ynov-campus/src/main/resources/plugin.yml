@@ -7,7 +7,7 @@ description: Campus selection in the lobby and campus spawn zones in the shared 
 commands:
   campus:
     description: Open the campus menu (lobby) or manage campuses (admin).
-    usage: /campus [coins <player> <+n|-n> | territories <generate [seed]|list|here> | setlobby | mark <id|all> [here] | setspawn <id> | onboarding <reset <player>|contour [retirer]> | podium <set|remove> <1|2|3> | portail <arene|blackjack|bientot> [titre] | portail retirer | casino <place <bet>|remove|list> | shop <tp|vendor|open|board|setspawn|remove|reload> | set <player> <id> | verify <player> | unverify <player> | points <id> <n> [reason] | board | reload]
+    usage: /campus [coins <player> <+n|-n> | territories <generate [seed]|list|here> | setlobby | mark <id|all> [here] | setspawn <id> | onboarding <reset <player>|contour [retirer]> | podium <set|remove> <1|2|3> | portail <arene|blackjack|roulette|bientot> [titre] | portail retirer | casino <place <bet>|remove|list> | shop <tp|vendor|open|board|setspawn|remove|reload> | set <player> <id> | verify <player> | unverify <player> | points <id> <n> [reason] | board | reload]
   report:
     description: Report a player to the moderators.
     usage: /report <player> <reason>

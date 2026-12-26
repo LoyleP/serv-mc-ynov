@@ -122,7 +122,7 @@ final class Onboarding {
     private void tick() {
         for (Player p : Bukkit.getOnlinePlayers()) {
             int s = step(p.getUniqueId());
-            if (s >= DONE) continue;
+            if (s >= DONE || plugin.roulette() != null && plugin.roulette().playing(p) || plugin.blackjack() != null && plugin.blackjack().playing(p)) continue; // the tables use the same line
             p.sendActionBar(Component.text("Étape " + (s + 1) + "/4 · ", NamedTextColor.GOLD)
                     .append(Component.text(STEPS.get(s), NamedTextColor.WHITE)));
         }
