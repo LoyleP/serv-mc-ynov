@@ -299,9 +299,9 @@ final class Arena implements Listener, TabExecutor {
         if (!queue.contains(p)) join(p);
     }
 
-    /** One line for the sign over the portal. */
+    /** One line for the sign over the portal, empty when nobody plays. */
     String status() {
-        return queue.isEmpty() ? "<white>3 contre 3" : "<yellow>Départ dans " + countdown + " s <white>· " + queue.size() + "/" + TEAM * 2;
+        return queue.isEmpty() ? "" : "<yellow>Départ dans " + countdown + " s <white>· " + queue.size() + "/" + TEAM * 2;
     }
 
     /** No walking, no jumping; giving the belongings back undoes it. */

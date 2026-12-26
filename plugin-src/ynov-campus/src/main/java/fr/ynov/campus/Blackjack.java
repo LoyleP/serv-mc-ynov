@@ -199,11 +199,11 @@ final class Blackjack extends CasinoGame implements Listener {
         return table(p) != null;
     }
 
-    /** One line for the sign over the portal. */
+    /** One line for the sign over the portal, empty when nobody plays. */
     String status() {
         int busy = 0;
         for (Table t : tables) if (t != null && t != bots) busy++;
-        return busy == 0 ? "<white>Toi contre le croupier" : "<white>" + busy + (busy > 1 ? " joueurs" : " joueur") + " en ce moment";
+        return busy == 0 ? "" : "<white>" + busy + (busy > 1 ? " joueurs" : " joueur") + " en ce moment";
     }
 
     // ---------------------------------------------------------------- being watched

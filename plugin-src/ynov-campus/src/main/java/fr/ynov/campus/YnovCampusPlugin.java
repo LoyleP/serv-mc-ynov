@@ -89,6 +89,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private Roulette roulette;
     private Chess chess;
     private GamePortals portals;
+    private ViewPortals viewPortals;
     private GameCamera camera;
     private SpawnLights lamps;
     private NightSky sky;
@@ -212,6 +213,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 getServer().getPluginManager().registerEvents(cape, this);
                 portals = new GamePortals(this);
                 getServer().getPluginManager().registerEvents(portals, this);
+                viewPortals = new ViewPortals(this);
+                getServer().getPluginManager().registerEvents(viewPortals, this);
                 camera = new GameCamera(this);
                 getServer().getPluginManager().registerEvents(camera, this);
                 try {
@@ -292,6 +295,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (onboarding != null) onboarding.glow().clear();
         if (cape != null) cape.clear();
         if (portals != null) portals.stop();
+        if (viewPortals != null) viewPortals.stop();
         if (camera != null) camera.stop();
         if (blackjack != null) blackjack.stop();
         if (roulette != null) roulette.stop();
@@ -851,6 +855,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (!singleMode || event.getFrom().getBlock().equals(to.getBlock())) return;
         if (to.getBlock().getType() != Material.NETHER_PORTAL || !nearSpawnPortals(to)) return;
         Player player = event.getPlayer();
+        if (viewPortals != null && viewPortals.open(player)) return; // they see their campus and walk into it
         if (!portalBusy.add(player.getUniqueId())) return;
         UUID uuid = player.getUniqueId();
         if (onboardCurrent(player) == Onboarding.SELL) { // onboarding: sell the starter gold before leaving
@@ -903,19 +908,38 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                             return ok;
                         }))
                 .thenAccept(ok -> {
-                    if (!ok) return;
-                    sync(() -> {
-                        player.sendMessage(msg("welcome", chosen));
-                        onboardStep(player, Onboarding.PORTAL);
-                    });
-                    async(() -> {
-                        try {
-                            store.markSpawned(player.getUniqueId());
-                        } catch (SQLException e) {
-                            getLogger().warning("markSpawned failed: " + e.getMessage());
-                        }
-                    });
+                    if (ok) firstArrival(player, chosen);
                 });
+    }
+
+    private void firstArrival(Player player, Campus chosen) {
+        sync(() -> {
+            player.sendMessage(msg("welcome", chosen));
+            onboardStep(player, Onboarding.PORTAL);
+        });
+        async(() -> {
+            try {
+                store.markSpawned(player.getUniqueId());
+            } catch (SQLException e) {
+                getLogger().warning("markSpawned failed: " + e.getMessage());
+            }
+        });
+    }
+
+    /** They walked into their campus through a spawn portal: the first time also makes it their respawn point. */
+    void arrivedByPortal(Player player, Location spot) {
+        UUID uuid = player.getUniqueId();
+        Campus c = campus(campusOf(uuid));
+        async(() -> {
+            try {
+                CampusStore.Entry e = store.get(uuid);
+                if (c == null || e == null || e.spawned()) return;
+                sync(() -> player.setRespawnLocation(spot, true));
+                firstArrival(player, c);
+            } catch (SQLException e) {
+                getLogger().warning("Spawn portal: " + e.getMessage());
+            }
+        });
     }
 
     private void survivalJoin(Player player, CampusStore.Entry entry) {

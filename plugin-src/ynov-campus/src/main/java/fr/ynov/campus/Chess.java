@@ -218,7 +218,7 @@ final class Chess extends CasinoGame implements Listener {
         return table(p) != null;
     }
 
-    /** One line for the sign over the portal. */
+    /** One line for the sign over the portal, empty when nobody plays. */
     String status() {
         int n = 0;
         for (Table t : tables) {
@@ -226,7 +226,7 @@ final class Chess extends CasinoGame implements Listener {
             if (waiting(t)) return "<yellow>Un joueur attend";
             for (Seat s : t.seats) if (s.player != null) n++;
         }
-        return n == 0 ? "<white>1 ou 2 joueurs" : "<white>" + n + (n > 1 ? " joueurs" : " joueur") + " en ce moment";
+        return n == 0 ? "" : "<white>" + n + (n > 1 ? " joueurs" : " joueur") + " en ce moment";
     }
 
     private static boolean waiting(Table t) {

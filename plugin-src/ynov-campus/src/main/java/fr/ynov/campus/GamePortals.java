@@ -285,7 +285,7 @@ final class GamePortals implements Listener {
             case CHESS -> "Échecs";
             default -> "Mini-jeu";
         };
-        return MM.deserialize("<aqua><b>" + title + "</b></aqua><newline>" + (status != null ? status : "<gray>Bientôt"));
+        return MM.deserialize("<aqua><b>" + title + "</b></aqua>" + (status == null ? "<newline><gray>Bientôt" : status.isEmpty() ? "" : "<newline>" + status));
     }
 
     private void keepAlive() {

@@ -12,7 +12,7 @@ javac --release 17 -encoding UTF-8 -d "$out" \
   src/main/java/fr/ynov/campus/StatsJson.java src/main/java/fr/ynov/campus/DiscordWebhook.java \
   src/main/java/fr/ynov/campus/PlayerText.java src/main/java/fr/ynov/campus/DailyQuests.java \
   src/main/java/fr/ynov/campus/AfkTracker.java \
-  src/main/java/fr/ynov/campus/CoinStore.java src/main/java/fr/ynov/campus/CampusStore.java \
+  src/main/java/fr/ynov/campus/CoinStore.java src/main/java/fr/ynov/campus/CampusStore.java src/main/java/fr/ynov/campus/SqliteTransactions.java \
   src/main/java/fr/ynov/campus/ShopPricing.java src/main/java/fr/ynov/campus/MarketPricing.java src/main/java/fr/ynov/campus/SlotOdds.java \
   src/main/java/fr/ynov/campus/TerritoryLayout.java src/main/java/fr/ynov/campus/ArenaRules.java \
   src/main/java/fr/ynov/campus/BlackjackRules.java src/main/java/fr/ynov/campus/RouletteRules.java src/main/java/fr/ynov/campus/ChessRules.java \

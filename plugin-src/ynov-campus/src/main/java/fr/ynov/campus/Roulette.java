@@ -235,11 +235,11 @@ final class Roulette extends CasinoGame implements Listener {
         return null;
     }
 
-    /** One line for the sign over the portal. */
+    /** One line for the sign over the portal, empty when nobody plays. */
     String status() {
         long busy = 0;
         for (Table t : tables) busy += players(t);
-        return busy == 0 ? "<white>Mise sur ton numéro" : "<white>" + busy + (busy > 1 ? " joueurs" : " joueur") + " en ce moment";
+        return busy == 0 ? "" : "<white>" + busy + (busy > 1 ? " joueurs" : " joueur") + " en ce moment";
     }
 
     // ---------------------------------------------------------------- being watched

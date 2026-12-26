@@ -4,6 +4,7 @@ mode: lobby                 # lobby | survival | single
 # single = one server, one world (e.g. a hosted panel). The lobby is an area of the world: /campus setlobby where you
 # stand, and each campus spawn is a red 3x3 pad placed by /campus mark <id|all>. No proxy, no lobby server.
 lobby-radius: 16            # single: protected, no damage, no monsters within this many blocks of the lobby spot
+spawn-portal-view: true     # single: those portals show the player's campus, and one walks straight into it; false = plain purple portals
 spawn-portal-radius: 100    # single: nether portals within this many blocks of the lobby spot lead to the player's campus
 marker-protect-radius: 8    # single: protected area around each campus pad
 lobby-server: lobby         # server names as written in velocity.toml
