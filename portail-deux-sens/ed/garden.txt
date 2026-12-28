@@ -1,0 +1,378 @@
+# garden: what is behind the walls of a sunken garden is the same for everybody in it
+r("""    private final YnovCampusPlugin plugin;
+    private List<Door> doors = List.of();
+""","""    /**
+     * What stands behind the walls of a sunken garden: all that can be seen of the spawn from anywhere in it, worked out once
+     * for everybody. The ground and the walls hide it, so nothing has to change while people walk about; only what is higher
+     * than the land goes, as they climb.
+     */
+    private static final class Garden {
+        final List<Door> doors;
+        final Map<Door, Gate> gates = new HashMap<>();
+        final Map<Door, Path> paths = new HashMap<>();
+        final Area here;
+        final Area there;
+        final int since;
+        /** When it was last looked at from everywhere. */
+        final int walked;
+        private final int mx;
+        private final int mz;
+        private final int rim;
+        private final int floor;
+        private final Long2ObjectOpenHashMap<Cube> full = new Long2ObjectOpenHashMap<>();
+        private final Map<Integer, Cells> bands = new HashMap<>();
+        private final Map<Long, int[]> crust = new HashMap<>();
+
+        Garden(List<Door> doors, List<Gate> all, Garden old, int now) {
+            this.doors = doors;
+            since = now;
+            here = all.getFirst().here;
+            there = all.getFirst().there;
+            Door first = all.getFirst().from;
+            rim = first.rim;
+            floor = first.y;
+            int across = first.plane + first.side * AutumnPortal.PLANE;
+            int along = first.u + first.width / 2;
+            mx = first.alongX ? along : across;
+            mz = first.alongX ? across : along;
+            boolean known = old != null && old.doors == doors && now - old.walked < WALK_TICKS;
+            walked = known ? old.walked : now;
+            for (Gate g : all) {
+                gates.put(g.from, g);
+                Path known1 = known ? old.paths.get(g.from) : null;
+                paths.put(g.from, known1 != null ? known1 : new Path(g, now));
+            }
+            for (Gate g : all) fill(g, paths.get(g.from));
+            for (Long2ObjectMap.Entry<Cube> e : full.long2ObjectEntrySet()) finish(e.getLongKey(), e.getValue(), Integer.MAX_VALUE);
+        }
+
+        private void fill(Gate g, Path path) {
+            Door a = g.from;
+            Move m = g.move;
+            for (int c = 0; c < path.cubes.length; c++) {
+                long s = path.cubes[c];
+                Gate owner = owner((SectionPos.x(s) << 4) + 8, (SectionPos.z(s) << 4) + 8);
+                if (owner != null && owner != g || !here.has(SectionPos.x(s) << 4, SectionPos.z(s) << 4)) continue;
+                Cube q = full.computeIfAbsent(s, k -> new Cube(g));
+                q.bright = true;
+                int x0 = (SectionPos.x(s) << 4) + m.dx;
+                int y0 = (SectionPos.y(s) << 4) + m.dy;
+                int z0 = (SectionPos.z(s) << 4) + m.dz;
+                for (int w = 0; w < 64; w++) {
+                    for (long left = path.cells[c][w]; left != 0; left &= left - 1) {
+                        int i = w << 6 | Long.numberOfTrailingZeros(left);
+                        q.set(i, g.there.state(x0 + (i & 15), y0 + (i >> 8), z0 + (i >> 4 & 15)));
+                    }
+                }
+            }
+            for (BlockPos b : a.cells()) { // no purple in the opening: what grows on the ground there
+                if (full(here, b.getX(), b.getY(), b.getZ())) continue;
+                BlockState on = g.there.state(b.getX() + m.dx, b.getY() + m.dy, b.getZ() + m.dz);
+                boolean free = on.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+                full.computeIfAbsent(SectionPos.asLong(b), k -> new Cube(g)).set(index(b.getX(), b.getY(), b.getZ()), on.is(Blocks.NETHER_PORTAL) || !free && !g.paired ? AIR : on);
+            }
+        }
+
+        /** The opening behind whose wall this is, up to the diagonals; null if that wall has none. */
+        Gate owner(int x, int z) {
+            int dx = x - mx;
+            int dz = z - mz;
+            boolean alongX = Math.abs(dz) >= Math.abs(dx);
+            for (Gate g : gates.values()) if (g.from.alongX == alongX && (alongX ? dz : dx) * g.from.side < 0) return g;
+            return null;
+        }
+
+        /** How far behind the walls: 0 in them, less inside. */
+        int behind(int x, int z) {
+            return Math.max(Math.abs(x - mx), Math.abs(z - mz)) - AutumnPortal.PLANE;
+        }
+
+        int band(double eye) {
+            return Math.clamp((int) Math.ceil(eye), floor + 4, rim + 1);
+        }
+
+        /** Up to where nobody sees what stands there, from the far side of the garden, at this height; nor from above the land, a little under its surface. */
+        double limit(int x, int z, int band) {
+            double n = Math.max(0, behind(x, z));
+            double far = 2 * AutumnPortal.PLANE;
+            if (band <= rim) return band + (rim + 1 - band) * (far + n) / far - 1;
+            int[] low = crust.computeIfAbsent(Shift.key(x >> 4, z >> 4), k -> crust(x >> 4, z >> 4));
+            return low[(z & 15) << 4 | x & 15];
+        }
+
+        private int top(int x, int z) {
+            int y = rim + 4;
+            while (y > here.cy << 4 && !here.state(x, y, z).isSolidRender()) y--;
+            return y;
+        }
+
+        private int[] crust(int cx, int cz) {
+            int[][] tops = new int[20][20];
+            for (int x = 0; x < 20; x++) for (int z = 0; z < 20; z++) tops[x][z] = top((cx << 4) + x - 2, (cz << 4) + z - 2);
+            int[] low = new int[256];
+            for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
+                int least = Integer.MAX_VALUE;
+                for (int i = 0; i < 5; i++) for (int j = 0; j < 5; j++) least = Math.min(least, tops[x + i][z + j]);
+                low[z << 4 | x] = least - 2;
+            }
+            return low;
+        }
+
+        /** All that is shown at this height. */
+        synchronized Cells at(int band) {
+            Cells known = bands.get(band);
+            if (known != null) return known;
+            Cells out = new Cells();
+            for (Long2ObjectMap.Entry<Cube> e : full.long2ObjectEntrySet()) {
+                long s = e.getLongKey();
+                Cube q = e.getValue();
+                int x0 = SectionPos.x(s) << 4;
+                int y0 = SectionPos.y(s) << 4;
+                int z0 = SectionPos.z(s) << 4;
+                double[] limits = new double[256];
+                boolean all = true;
+                for (int i = 0; i < 256; i++) {
+                    int x = x0 + (i & 15);
+                    int z = z0 + (i >> 4);
+                    limits[i] = behind(x, z) <= 0 ? Double.MAX_VALUE : limit(x, z, band);
+                    all &= y0 + 15 <= limits[i];
+                }
+                if (all) {
+                    out.cubes.put(s, q);
+                    continue;
+                }
+                Cube some = new Cube(q.gate);
+                boolean any = false;
+                for (int w = 0; w < 64; w++) {
+                    for (long left = q.has[w]; left != 0; left &= left - 1) {
+                        int i = w << 6 | Long.numberOfTrailingZeros(left);
+                        if (y0 + (i >> 8) > limits[i & 255]) continue;
+                        some.set(i, q.cells[i]);
+                        any = true;
+                    }
+                }
+                if (!any) continue;
+                some.bright = q.bright;
+                finish(s, some, band);
+                out.cubes.put(s, some);
+            }
+            bands.put(band, out);
+            return out;
+        }
+
+        private void finish(long s, Cube q, int band) {
+            q.shared = true;
+            q.odd(here.cube(s));
+            int x0 = SectionPos.x(s) << 4;
+            int y0 = SectionPos.y(s) << 4;
+            int z0 = SectionPos.z(s) << 4;
+            byte[][] light = new byte[2][2048];
+            for (int c = 0; c < 256; c++) {
+                int x = x0 + (c & 15);
+                int z = z0 + (c >> 4);
+                double most = behind(x, z) <= 0 ? -1e9 : band == Integer.MAX_VALUE ? 1e9 : limit(x, z, band);
+                for (int y = 0; y < 16; y++) {
+                    int i = y << 8 | c;
+                    for (int kind = 0; kind < 2; kind++) {
+                        int l = y0 + y <= most ? q.gate.lightThere(kind == 0, x, y0 + y, z) : here.light(kind == 0, x, y0 + y, z);
+                        light[kind][i >> 1] |= (byte) (l << ((i & 1) << 2));
+                    }
+                }
+            }
+            q.light = light;
+        }
+    }
+
+    /** By campus. */
+    private final Map<String, Garden> gardens = new HashMap<>();
+    private final Set<String> digging = new HashSet<>();
+
+    /** The garden of this campus as it is known by now, or null; a newer one is made when one of the two maps has changed. */
+    private Garden garden(String campus, Place there) {
+        List<Door> all = backs.of(campus);
+        Garden known = gardens.get(campus);
+        if (known != null && known.doors != all) known = null;
+        Campus c = plugin.campus(campus);
+        Place mine = c == null ? null : place(c);
+        int now = Bukkit.getCurrentTick();
+        if (mine == null || mine.area == null || there == null || there.area == null || digging.contains(campus)
+                || known != null && (now - known.since < DIG_TICKS || known.here == mine.area && known.there == there.area && now - known.walked < WALK_TICKS)) return known;
+        List<Gate> gates = new ArrayList<>();
+        for (Door a : all) {
+            Door o = twin(a);
+            if (o == null || a.rim == 0) continue;
+            Move m = move(o, a);
+            gates.add(new Gate(a, there, new Move(-m.dx, -m.dy, -m.dz), mine.area, there.area, true));
+        }
+        if (gates.isEmpty()) return null;
+        digging.add(campus);
+        Garden old = known;
+        painter.execute(() -> {
+            Garden made = null;
+            long start = System.nanoTime();
+            try {
+                made = new Garden(all, gates, old, now);
+            } catch (RuntimeException e) {
+                plugin.getLogger().log(java.util.logging.Level.WARNING, "view portal, garden", e);
+            }
+            Garden g = made;
+            if (System.getProperty("vp.log") != null && g != null) System.out.println("VPDUG " + campus + " ms " + (System.nanoTime() - start) / 1000000 + " cubes " + g.full.size() + " columns " + g.full.keySet().longStream().map(s -> Shift.key(SectionPos.x(s), SectionPos.z(s))).distinct().count());
+            if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> {
+                digging.remove(campus);
+                if (g != null && backs.of(campus) == all) gardens.put(campus, g);
+            });
+        });
+        return known;
+    }
+
+    private final YnovCampusPlugin plugin;
+    private List<Door> doors = List.of();
+""")
+r("        private long[] odd;\\n        private BlockState[] real;\\n","        private long[] odd;\\n        private BlockState[] real;\\n        /** The light in it, if that is the same for everybody. */\\n        byte[][] light;\\n")
+r("        int fastAt = -100;\\n","""        int fastAt = -100;
+        /** In a sunken garden: which one, how high they are, and the opening they are close to. */
+        Garden garden;
+        int band;
+        Door close;
+""")
+r("        int rim;\\n        /** The openings","        int rim;\\n        /** The openings",1)
+r("    private static final double SURE = 0.45;\\n","""    private static final double SURE = 0.45;
+    /** So close to an opening in a garden, the picture is made for this very eye. */
+    private static final double BEFORE = 6;
+    private static final int DIG_TICKS = 10;
+    private static final int WALK_TICKS = 1200;
+""")
+# all the openings of a garden, always
+r("        for (Door a : backs.of(c.id())) {\\n","""        List<Door> own = backs.of(c.id());
+        if (!own.isEmpty() && own.getFirst().rim != 0) {
+            hub.hereAt = Bukkit.getCurrentTick();
+            here.hereAt = Bukkit.getCurrentTick();
+            if (here.area == null) copy(here);
+            boolean any = false;
+            for (Door a : own) {
+                double distance = a.distance(eye.getX(), eye.getY(), eye.getZ());
+                Door o = twin(a);
+                if (o == null || distance > BACK_RANGE || !a.inSight(eye)) continue;
+                any = true;
+                Move m = move(o, a);
+                use(to, distance, a, new Move(-m.dx, -m.dy, -m.dz));
+            }
+            Garden g = any ? garden(c.id(), to) : null;
+            if (g != null) for (Door a : own) if (g.gates.containsKey(a) && a.opens(eye.getX(), eye.getZ()) && !behindThem(v, a, eye, mine)) gates.add(g.gates.get(a));
+            return;
+        }
+        for (Door a : own) {
+""")
+r("            Door own = back(to.campus, a);\\n","            Door own = back(to.campus, a);\\n            if (own != null && own.rim != 0 && distance < NEAR && hub.area != null) garden(to.campus, hub); // ready before they get there\\n")
+r("""                e.paths.clear();
+                continue;""","""                e.paths.clear();
+                gardens.remove(e.campus);
+                continue;""")
+r("        Place e = places.remove(campus);\\n","        gardens.remove(campus);\\n        Place e = places.remove(campus);\\n")
+r("        Map<Door, Location> eyes = new HashMap<>();\\n        for (int i = 0; i < gates.size(); i++) {\\n            Gate g = gates.get(i);\\n","""        Map<Door, Location> eyes = new HashMap<>();
+        Garden garden = on == null || gates.getFirst().from.rim == 0 ? null : gardens.get(on);
+        int band = 0;
+        Door close = null;
+        if (garden != null) {
+            double up = Math.max(eye.getY(), p.getEyeLocation().getY());
+            for (Location l : soon(p, v, p.getEyeLocation())) up = Math.max(up, l.getY());
+            band = garden.band(up + RISE);
+            if (v.garden != null && band < v.band && up + RISE > v.band - 2) band = v.band;
+            if (gates.getFirst().from.distance(eye.getX(), eye.getY(), eye.getZ()) <= BEFORE + (v.close == gates.getFirst().from ? 1 : 0)) close = gates.getFirst().from;
+            same &= garden == v.garden && band == v.band && close == v.close;
+        } else same &= v.garden == null;
+        for (int i = 0; i < gates.size(); i++) {
+            Gate g = gates.get(i);
+            if (garden != null && g.from != close) {
+                Location known = v.eyes.get(g.from);
+                eyes.put(g.from, known == null || known.getWorld() != eye.getWorld() ? eye : known);
+                same = same && g.from == v.gates.get(i).from;
+                continue;
+            }
+""")
+r("        if (closed) path = null;\\n","        if (closed || garden != null) path = null;\\n")
+r("        v.gates = gates;\\n        int epoch","        v.gates = gates;\\n        v.garden = garden;\\n        v.band = band;\\n        v.close = close;\\n        int level = band;\\n        Door before = close;\\n        int epoch")
+r("soon, waiting, w, now, closed, minLight);","soon, waiting, w, now, closed, minLight, garden, level, before);")
+r("Viewer v, Path path, boolean closed, int minLight) {\\n        Pass p = new Pass(v, gates);\\n","Viewer v, Path path, boolean closed, int minLight, Garden garden, int band, Door close) {\\n        Pass p = new Pass(v, gates);\\n        p.garden = garden;\\n        p.band = band;\\n")
+r("            if (closed) {\\n                c = new Cone(g, at","            if (garden != null && g.from != close) {\\n                if (c == null || !c.fits(g, at.getX(), at.getY(), at.getZ())) c = new Cone(g, at.getX(), at.getY(), at.getZ(), SURE);\\n            } else if (closed) {\\n                c = new Cone(g, at")
+r("c == null || c.closed || !c.fits(","c == null || c.closed || !c.scanned || !c.fits(")
+r("                scan(c, null);\\n            }\\n            cones.put","                scan(c, null);\\n                c.scanned = true;\\n            }\\n            cones.put")
+r("        for (Cone c : p.cones) p.add(c);\\n","""        if (garden != null) {
+            for (Long2ObjectMap.Entry<Cube> e : garden.at(band).cubes.long2ObjectEntrySet()) if (cones.containsKey(e.getValue().gate.from)) p.shown.cubes.put(e.getLongKey(), e.getValue());
+            p.close = close == null ? null : cones.get(close);
+            if (p.close != null) p.add(p.close);
+        } else for (Cone c : p.cones) p.add(c);
+""")
+r("        p.rest();\\n","        if (garden != null) p.trim();\\n        else p.rest();\\n")
+r("        boolean closed;\\n        /** From where it was looked at","        boolean closed;\\n        /** What is seen in it has been worked out. */\\n        boolean scanned;\\n        /** From where it was looked at")
+r("        boolean hides(long s) {\\n            for (Cone c : cones) if (c.hides(s)) return true;","""        /** The garden they are in, how high, and the opening they are close to. */
+        Garden garden;
+        int band;
+        Cone close;
+
+        /** Whose light and blocks belong there, in a garden. */
+        Gate buried(int x, int y, int z) {
+            Gate g = garden.behind(x, z) <= 0 ? null : garden.owner(x, z);
+            if (g != null && y <= garden.limit(x, z, band)) return g;
+            return close != null && close.behind(x, y, z) ? close.g : null;
+        }
+
+        /** In a garden: whatever is not part of the picture any more goes, first what could be seen over the walls. */
+        void trim() {
+            for (Long2ObjectMap.Entry<Cube> e : v.shown.cubes.long2ObjectEntrySet()) {
+                long s = e.getLongKey();
+                Cube o = e.getValue();
+                Cube n = shown.cubes.get(s);
+                if (n == o) continue;
+                boolean moved = moved(s);
+                BlockState[] now = here.cube(s);
+                for (int w = 0; w < 64; w++) {
+                    for (long left = n == null ? o.has[w] : o.has[w] & ~n.has[w]; left != 0; left &= left - 1) {
+                        int i = w << 6 | Long.numberOfTrailingZeros(left);
+                        BlockState real = now == null ? AIR : now[i];
+                        if (o.cells[i] == null || o.cells[i] == real) continue;
+                        int x = (SectionPos.x(s) << 4) + (i & 15);
+                        int y = (SectionPos.y(s) << 4) + (i >> 8);
+                        int z = (SectionPos.z(s) << 4) + (i >> 4 & 15);
+                        if (moved && under.state(x, y, z) != real) continue;
+                        change(s, i, moved ? null : o.cells[i], real);
+                        if (!outside.contains(s) && (garden.behind(x, z) <= 0 || y > garden.limit(x, z, band))) outside.add(s);
+                    }
+                }
+            }
+        }
+
+        boolean hides(long s) {
+            if (garden != null) return (SectionPos.y(s) << 4) + 15 < garden.floor;
+            for (Cone c : cones) if (c.hides(s)) return true;""")
+r("        Gate drawn(int x, int y, int z) {\\n","        Gate drawn(int x, int y, int z) {\\n            if (garden != null) return buried(x, y, z);\\n")
+r("        Gate all = null;\\n        if (p != null) for (Cone c","        Gate all = null;\\n        if (p != null && p.garden != null) {\\n            Cube q = p.shown.cubes.get(s.asLong());\\n            if (q != null && q.light != null) return q.light;\\n        } else if (p != null) for (Cone c")
+r("Gate g = p == null ? null : all != null ? all : p.keeper(x, y, z);","Gate g = p == null ? null : all != null ? all : p.garden != null ? p.buried(x, y, z) : p.keeper(x, y, z);")
+r("""        void add(int x, int y, int z) {
+            long s = SectionPos.asLong(x >> 4, y >> 4, z >> 4);
+            if (s != cube) {""","""        /** From everywhere in a garden. */
+        Path(Gate g, int now) {
+            of = g.there;
+            move = g.move;
+            since = now;
+            Door a = g.from;
+            for (double e : new double[] {1.2, 4, 9, 16, 22}) {
+                for (int i = -2; i <= 2; i++) {
+                    if (Math.abs(i) == 2 && e < 9) continue;
+                    double u = a.u + a.width / 2.0 + i * (e < 3 ? 2 : 5);
+                    double across = a.side > 0 ? a.plane + e : a.plane + 1 - e;
+                    for (double up : e == 9 || e == 22 ? new double[] {1.62, 9} : new double[] {1.62}) {
+                        scan(new Cone(g, a.alongX ? u : across, a.y + up, a.alongX ? across : u, SURE), this);
+                    }
+                }
+            }
+            cubes = bits.keySet().stream().mapToLong(Long::longValue).toArray();
+            cells = new long[cubes.length][];
+            for (int c = 0; c < cubes.length; c++) cells[c] = bits.get(cubes[c]);
+            bits = null;
+            row = null;
+        }
+
+        void add(int x, int y, int z) {
+            long s = SectionPos.asLong(x >> 4, y >> 4, z >> 4);
+            if (s != cube) {""")

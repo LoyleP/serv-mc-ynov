@@ -1,0 +1,1 @@
+cd /private/tmp/claude-501/s/118418829849/scratchpad/lobby-run; lsof -nP -iTCP:25598 -sTCP:LISTEN >/dev/null && echo stop > in; for i in $(seq 30); do lsof -nP -iTCP:25598 -sTCP:LISTEN >/dev/null || break; sleep 1; done; sleep 1; kill $(cat hold.pid) 2>/dev/null; true

@@ -1,0 +1,3 @@
+// tog.js on|off : opens or closes the ways back of Lyon's portal, the building stays
+const L=require('./lib.js'),{say,sleep,join}=L;setTimeout(()=>{console.log('TIMEOUT');process.exit(1)},20000);const N='Togo';
+(async()=>{say('op '+N);const b=await join(N);const said=[];b.on('messagestr',m=>said.push(m));await sleep(500);if(b.currentWindow)b.closeWindow(b.currentWindow);say('gamemode spectator '+N);say(`execute in minecraft:overworld run tp ${N} 3988.5 102 3002.5 0 0`);await sleep(1500);said.length=0;b.chat('/campus portail retour'+(process.argv[2]==='off'?' retirer':''));await sleep(700);console.log(process.argv[2],said.filter(m=>/ortail|cadre|lace/.test(m)).join(' | '));process.exit(0)})();

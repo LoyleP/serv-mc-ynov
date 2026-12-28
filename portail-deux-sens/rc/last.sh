@@ -1,0 +1,2 @@
+# last.sh tag from% to% : twelve pictures of that part of a recording
+cd /private/tmp/claude-501/s/118418829849/scratchpad/rc; F=($(ls $1/f*.raw | sort -V)); n=$#F; P=(); for ((j=0;j<12;j++)); do i=$((n*$2/100 + n*($3-$2)*j/1100)); ((i<1)) && i=1; ((i>n)) && i=$n; P+=($F[$i]); done; echo $1 $n; "/CHEMIN/VERS/LE/PROJET/Tech/tools/jdk/Contents/Home/bin/java" -Djava.awt.headless=true Sheet4.java e_$1.png 4 $P

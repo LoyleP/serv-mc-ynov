@@ -1,0 +1,2 @@
+cd "/CHEMIN/VERS/LE/PROJET/Tech/plugin-src/ynov-campus/src/main/java/fr/ynov/campus"; python3 -I /private/tmp/claude-501/s/118418829849/scratchpad/ed/e1.py && cd ../../../../../.. && ./build.sh 2>&1 | grep -E "error|Built:" -A3 | head -40
+cd /private/tmp/claude-501/s/118418829849/scratchpad; export JX="-Dvp.log=1 $XX"; zsh rs.sh > rs.txt; echo "started $(grep -c 'Done (' rs.txt)"; printf "gamerule random_tick_speed 0\ngamerule mob_griefing false\n" > lobby-run/in

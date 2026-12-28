@@ -1,0 +1,1 @@
+export JX="-Dvp.log=1 -Dvp.t=$1"; zsh rs.sh > rs.txt; echo "gamerule random_tick_speed 0" > lobby-run/in; echo "== t=$1"; (node leak.js 2 circle 10.9 13 & sleep 0.5; node leak.js 3 strafe 5.6 13 & sleep 0.5; node leak.js 4 fly 10.9 13 & wait) | cut -c1-200

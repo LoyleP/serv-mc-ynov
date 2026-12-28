@@ -1,0 +1,2 @@
+import java.awt.image.BufferedImage;import java.io.*;import java.nio.file.*;import java.nio.*;
+public class Sheet4{public static void main(String[] a)throws Exception{int cols=Integer.parseInt(a[1]);int n=a.length-2;BufferedImage o=null;for(int i=0;i<n;i++){ByteBuffer b=ByteBuffer.wrap(Files.readAllBytes(Path.of(a[i+2])));int w=b.getInt(),h=b.getInt();if(o==null)o=new BufferedImage(w*cols,h*((n+cols-1)/cols),1);for(int y=0;y<h;y++)for(int x=0;x<w;x++)o.setRGB(i%cols*w+x,i/cols*h+y,b.getInt());}javax.imageio.ImageIO.write(o,"png",new File(a[0]));}}

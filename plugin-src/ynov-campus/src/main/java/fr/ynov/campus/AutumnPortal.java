@@ -8,9 +8,9 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.block.structure.StructureRotation;
 
 /**
- * The building around the ways back on a campus: four autumn trees grown together, with an opening on each side, the same
- * as the spawn's portals down to the obsidian. Placed around its middle; y = 0 is the floor of the openings, two steps
- * above the ground.
+ * The ways back on a campus: a garden sunk into the ground around an autumn tree, with an opening in each of its walls, the
+ * same as the spawn's portals down to the obsidian. What is seen through them stands where the earth is, behind the walls:
+ * the ground hides it from everywhere, however late a game draws. Placed around its middle; y = 0 is the floor of the garden.
  */
 final class AutumnPortal {
 
@@ -18,15 +18,19 @@ final class AutumnPortal {
     }
 
     /** From the middle to the plane of the openings, half their width, and their height: those of the spawn. */
-    static final int PLANE = 4;
+    static final int PLANE = 12;
     private static final int HALF = 2;
     private static final int HEIGHT = 11;
-    static final int GROUND = -3;
-    /** What is cleared of the land before building. */
-    static final int FOOT = 9;
-    static final int TOP = 23;
+    /** The land around: its top blocks. */
+    static final int GROUND = 16;
+    /** The outside of the walls; the land is cleared above them. */
+    static final int FOOT = 14;
+    static final int TOP = 34;
+    /** The garden inside the walls. */
+    static final int ROOM = PLANE - 1;
+    /** The trunk, and the stairs around it. */
+    private static final int TRUNK = 2;
 
-    private static final String LOG = "dark_oak_log[axis=y]";
     private static final String WOOD = "dark_oak_wood";
     private static final String BARK = "spruce_wood";
 
@@ -55,9 +59,9 @@ final class AutumnPortal {
         return !blocks.containsKey(new At(x, y, z));
     }
 
-    /** Written for the south side, turned "k" quarters: east-west, up, and outwards from the plane of the opening. */
+    /** Written for the south wall, turned "k" quarters: along the wall, up, and from the plane of the opening into the garden. */
     private void side(int k, int s, int y, int f, String block) {
-        turned(k, s, y, PLANE + f, block);
+        turned(k, s, y, PLANE - f, block);
     }
 
     private void turned(int k, int x, int y, int z, String block) {
@@ -74,97 +78,175 @@ final class AutumnPortal {
     // ---------------------------------------------------------------- the building
 
     private void build() {
-        ground();
-        for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) for (int y = -2; y <= HEIGHT + 1; y++) set(x, y, z, "black_concrete");
-        for (int k = 0; k < 4; k++) base(k);
-        for (int k = 0; k < 4; k++) trunk(k, k % 2 == 0);
+        walls();
+        floor();
         for (int k = 0; k < 4; k++) opening(k);
+        trunk();
+        for (int k = 0; k < 4; k++) stairs(k);
+        deck();
+        for (int k = 0; k < 4; k += 2) bridge(k);
+        for (int k = 0; k < 4; k++) corner(k);
         for (int k = 0; k < 4; k++) crown(k, k % 2 == 0);
         for (int k = 0; k < 4; k++) lintel(k);
-        for (int k = 0; k < 4; k++) garden(k);
-        litter();
+        rim();
+        garden();
     }
 
-    private void ground() {
-        for (int x = -FOOT; x <= FOOT; x++) {
-            for (int z = -FOOT; z <= FOOT; z++) {
-                double r = Math.hypot(x, z);
-                if (r > 11.3) continue;
-                double n = noise(x, 0, z);
-                set(x, GROUND, z, n < 0.45 ? "grass_block" : n < 0.65 ? "podzol" : n < 0.8 ? "moss_block" : n < 0.92 ? "rooted_dirt" : "coarse_dirt");
-            }
+    private static String stone(int x, int y, int z) {
+        double n = noise(x, y, z) * 0.7 + noise(x >> 2, y >> 1, z >> 2) * 0.3;
+        return n < 0.28 ? "mossy_cobblestone" : n < 0.5 ? "mossy_stone_bricks" : n < 0.68 ? "stone_bricks" : n < 0.84 ? "cobblestone" : "moss_block";
+    }
+
+    /** Three blocks of stone from under the floor to the top, on a slope too. */
+    private void walls() {
+        for (int x = -FOOT; x <= FOOT; x++) for (int z = -FOOT; z <= FOOT; z++) {
+            if (Math.max(Math.abs(x), Math.abs(z)) < PLANE) continue;
+            for (int y = -3; y < GROUND; y++) set(x, y, z, stone(x, y, z));
+            set(x, GROUND, z, noise(x, 0, z) < 0.7 ? "grass_block" : "moss_block");
         }
     }
 
-    /** Two tiers of logs and mossy stones, with stairs up to the opening. */
-    private void base(int k) {
-        for (int s = -6; s <= 5; s++) {
-            for (int f = 0; f <= 2; f++) {
-                double n = noise(s + 31 * k, 1, f);
-                side(k, s, -2, f, n < 0.3 ? "mossy_cobblestone" : WOOD);
-                boolean path = Math.abs(s) <= 3;
-                side(k, s, -1, f, path ? n < 0.55 ? "dark_oak_planks" : n < 0.8 ? "spruce_planks" : "stripped_dark_oak_log[axis=x]"
-                        : n < 0.35 ? "moss_block" : n < 0.6 ? "mossy_cobblestone" : "podzol");
-            }
+    private void floor() {
+        for (int x = -ROOM; x <= ROOM; x++) for (int z = -ROOM; z <= ROOM; z++) {
+            boolean way = Math.min(Math.abs(x), Math.abs(z)) <= HALF || Math.max(Math.abs(x), Math.abs(z)) <= 5;
+            double n = noise(x, 0, z);
+            set(x, -3, z, "stone_bricks");
+            set(x, -2, z, "dirt");
+            set(x, -1, z, way ? n < 0.45 ? "dark_oak_planks" : n < 0.7 ? "spruce_planks" : n < 0.88 ? "stone_bricks" : "mossy_stone_bricks"
+                    : n < 0.45 ? "grass_block" : n < 0.65 ? "podzol" : n < 0.85 ? "moss_block" : "rooted_dirt");
         }
-        for (int s = -HALF; s <= HALF; s++) {
-            side(k, s, -2, 3, WOOD);
-            side(k, s, -1, 3, "dark_oak_stairs[facing=north,half=bottom]");
-            side(k, s, -2, 4, "dark_oak_stairs[facing=north,half=bottom]");
+    }
+
+    /** The same as at the spawn: 5 by 11, in obsidian, between two trunks grown into the wall. */
+    private void opening(int k) {
+        for (int y = -1; y <= HEIGHT; y++) {
+            for (int s = -HALF - 1; s <= HALF + 1; s++) {
+                boolean frame = y < 0 || y == HEIGHT || Math.abs(s) > HALF;
+                side(k, s, y, 0, frame ? "obsidian" : "nether_portal[axis=x]");
+                side(k, s, y, -1, "black_concrete");
+            }
         }
         for (int m = -1; m <= 1; m += 2) {
-            // the logs that hold the steps, with their little pegs
-            side(k, 3 * m, -2, 3, "dark_oak_log[axis=x]");
-            side(k, 3 * m, -1, 3, "dark_oak_log[axis=x]");
-            side(k, 4 * m, -2, 3, "dark_oak_log[axis=x]");
-            side(k, 4 * m, -1, 3, noise(k, 2, m) < 0.5 ? "spruce_log[axis=x]" : "dark_oak_log[axis=x]");
-            side(k, 3 * m, -2, 4, "dark_oak_log[axis=x]");
-            side(k, 4 * m, -2, 4, "spruce_log[axis=x]");
-            side(k, 3 * m, 0, 3, "moss_carpet");
-            side(k, 4 * m, 0, 2, "moss_carpet");
-            side(k, 4 * m, -1, 4, "moss_carpet");
-            side(k, 3 * m, -2, 5, "birch_button[face=wall,facing=south]");
-            side(k, 4 * m, -1, 4, "birch_button[face=wall,facing=south]");
-            side(k, 5 * m, -2, 3, "mossy_cobblestone");
-            side(k, 6 * m, -2, 3, "mossy_cobblestone_stairs[facing=" + (m > 0 ? "west" : "east") + "]");
-            side(k, 5 * m, -1, 3, "mossy_cobblestone_slab[type=bottom]");
-            side(k, 5 * m, -2, 4, m > 0 ? "mossy_cobblestone" : "mossy_cobblestone_slab[type=bottom]");
+            for (int y = 0; y <= HEIGHT + 2; y++) {
+                side(k, 4 * m, y, 0, WOOD);
+                side(k, 5 * m, y, 0, WOOD);
+                side(k, 4 * m, y, 1, noise(4 * m, y, k) < 0.3 ? "dark_oak_log[axis=y]" : WOOD);
+                if (y < 5 || y > 9) side(k, 5 * m, y, 1, BARK);
+            }
+            String way = m > 0 ? "west" : "east";
+            side(k, 5 * m, 5, 1, "spruce_stairs[facing=" + way + ",half=bottom]");
+            side(k, 5 * m, 9, 1, "spruce_stairs[facing=" + way + ",half=top]");
+            side(k, 6 * m, 0, 1, WOOD);
+            side(k, 6 * m, 1, 1, "dark_oak_stairs[facing=" + way + ",half=bottom]");
+            side(k, 5 * m, 0, 2, "dark_oak_stairs[facing=south,half=bottom]");
+            side(k, 3 * m, HEIGHT, 1, "dark_oak_stairs[facing=" + (m > 0 ? "east" : "west") + ",half=top]");
+        }
+        for (int s = -3; s <= 3; s++) for (int y = 1; y <= 2; y++) for (int f = 0; f <= 1; f++) side(k, s, HEIGHT + y, f, "dark_oak_log[axis=x]");
+        for (int s = -HALF; s <= HALF; s++) side(k, s, HEIGHT, 1, "dark_oak_slab[type=top]");
+    }
+
+    // ---------------------------------------------------------------- the tree in the middle, and the way down around it
+
+    private void trunk() {
+        for (int y = -1; y <= GROUND + 12; y++) {
+            int r = y <= GROUND + 2 ? TRUNK : 1;
+            for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) {
+                set(x, y, z, noise(x, y, z) < 0.3 ? noise(z, y, x) < 0.5 ? "spruce_log[axis=y]" : "dark_oak_log[axis=y]" : noise(x >> 1, y >> 2, z >> 1) < 0.5 ? BARK : WOOD);
+            }
+        }
+        for (int k = 0; k < 4; k++) for (int y = 5; y <= GROUND - 4; y += 6) turned(k, 0, y, TRUNK, "shroomlight");
+    }
+
+    /** Five steps on each side and a landing at the corner, two blocks wide: seventeen steps, from the floor to the deck. */
+    private void stairs(int k) {
+        for (int j = 0; j < 5; j++) {
+            int y = 5 * k + j;
+            if (y > GROUND) break;
+            for (int r = TRUNK + 1; r <= TRUNK + 2; r++) {
+                turned(k, 2 - j, y, r, "dark_oak_stairs[facing=west,half=bottom]");
+                if (y > 0) turned(k, 2 - j, y - 1, r, "dark_oak_stairs[facing=east,half=top]");
+            }
+        }
+        if (k == 3) return;
+        for (int a = TRUNK + 1; a <= TRUNK + 2; a++) for (int b = TRUNK + 1; b <= TRUNK + 2; b++) {
+            turned(k, -a, 5 * k + 4, b, "dark_oak_planks");
+            turned(k, -a, 5 * k + 3, b, a + b == 2 * TRUNK + 2 ? WOOD : "dark_oak_slab[type=top]");
+        }
+        turned(k, -TRUNK - 2, 5 * k + 5, TRUNK + 2, "spruce_fence");
+        turned(k, -TRUNK - 2, 5 * k + 6, TRUNK + 2, "lantern[hanging=false]");
+    }
+
+    /** Whether someone on the stairs would hit their head on the deck here. */
+    private boolean over(int x, int z) {
+        for (int y = GROUND - 3; y <= GROUND; y++) if (!free(x, y, z)) return true;
+        return false;
+    }
+
+    private void deck() {
+        int out = TRUNK + 3;
+        java.util.List<At> all = new java.util.ArrayList<>();
+        for (int x = -out; x <= out; x++) for (int z = -out; z <= out; z++) {
+            if (Math.max(Math.abs(x), Math.abs(z)) <= TRUNK) continue;
+            boolean edge = Math.max(Math.abs(x), Math.abs(z)) == out;
+            if (edge ? over(Math.clamp(x, 1 - out, out - 1), Math.clamp(z, 1 - out, out - 1)) && Math.abs(x) > 1 : over(x, z)) continue;
+            all.add(new At(x, GROUND, z));
+        }
+        for (At a : all) {
+            boolean edge = Math.max(Math.abs(a.x), Math.abs(a.z)) == out;
+            set(a.x, GROUND, a.z, edge ? "dark_oak_wood" : noise(a.x, 9, a.z) < 0.6 ? "dark_oak_planks" : "spruce_planks");
+        }
+        for (At a : all) {
+            if (Math.max(Math.abs(a.x), Math.abs(a.z)) < out || Math.abs(a.x) <= 1 && Math.abs(a.z) == out) continue;
+            rail(a.x, GROUND + 1, a.z, all);
         }
     }
 
-    /** One corner: two blocks by two, with roots, panels and a ridge. */
-    private void trunk(int k, boolean tall) {
-        int top = tall ? 19 : 13;
-        String wood = tall ? BARK : WOOD;
-        for (int y = -2; y <= top; y++) {
-            for (int a = 0; a < 2; a++) for (int b = 0; b < 2; b++) {
-                if (y > 13 && a + b == 0) continue; // slimmer above the roof
-                turned(k, PLANE + a, y, PLANE + b, noise(a + 5 * k, y, b) < 0.25 ? tall ? "spruce_log[axis=y]" : LOG : wood);
+    private void rail(int x, int y, int z, java.util.List<At> on) {
+        int out = TRUNK + 3;
+        StringBuilder s = new StringBuilder();
+        int[][] ways = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+        String[] names = {"north", "east", "south", "west"};
+        for (int i = 0; i < 4; i++) {
+            int a = x + ways[i][0];
+            int b = z + ways[i][1];
+            boolean to = Math.max(Math.abs(a), Math.abs(b)) == out && !(Math.abs(a) <= 1 && Math.abs(b) == out) && on.contains(new At(a, GROUND, b));
+            if (to) s.append(s.isEmpty() ? "" : ",").append(names[i]).append("=true");
+        }
+        set(x, y, z, "dark_oak_fence" + (s.isEmpty() ? "" : "[" + s + "]"));
+    }
+
+    /** From the deck to the land, over one of the openings. */
+    private void bridge(int k) {
+        for (int z = TRUNK + 3; z <= PLANE; z++) {
+            for (int s = -1; s <= 1; s++) turned(k, s, GROUND, z, noise(s, k, z) < 0.6 ? "dark_oak_planks" : "spruce_planks");
+            if (z == TRUNK + 3) continue;
+            for (int m = -2; m <= 2; m += 4) {
+                turned(k, m, GROUND, z, "dark_oak_log[axis=z]");
+                turned(k, m, GROUND + 1, z, z == PLANE ? WOOD : "dark_oak_fence[north=true,south=true]");
             }
         }
-        // roots
-        int[][] roots = {{2, 0, 2}, {2, 1, 0}, {0, 2, 1}, {1, 2, 3}};
-        for (int[] r : roots) {
-            for (int y = -2; y < r[2]; y++) turned(k, PLANE + r[0], y, PLANE + r[1], WOOD);
-            turned(k, PLANE + r[0], r[2], PLANE + r[1], "dark_oak_stairs[facing=" + (r[0] == 2 ? "west" : "north") + ",half=bottom]");
+        for (int m = -2; m <= 2; m += 4) turned(k, m, GROUND + 2, PLANE, "lantern[hanging=false]");
+    }
+
+    // ---------------------------------------------------------------- the corners: roots down the walls, moss and light
+
+    private void corner(int k) {
+        for (int i = 0; i < 4; i++) {
+            int high = new int[] {15, 11, 7, 3}[i];
+            for (int j = 0; i + j < 4; j++) {
+                for (int y = 0; y <= high - 3 * j; y++) turned(k, ROOM - i, y, ROOM - j, noise(i, y, j + 7 * k) < 0.55 ? WOOD : noise(j, y, i) < 0.5 ? "moss_block" : BARK);
+            }
         }
-        // panels low on the trunk, a ridge higher up, on both of its outer faces
-        for (int y = 1; y <= 4; y++) {
-            if (free3(k, PLANE, y, PLANE + 2)) turned(k, PLANE, y, PLANE + 2, "spruce_trapdoor[facing=south,open=true,half=bottom]");
-            if (free3(k, PLANE + 2, y, PLANE)) turned(k, PLANE + 2, y, PLANE, "spruce_trapdoor[facing=east,open=true,half=bottom]");
+        turned(k, ROOM - 1, 4, ROOM - 2, "shroomlight");
+        // light on the walls and in the way
+        for (int m = -1; m <= 1; m += 2) {
+            side(k, 7 * m, 3, 0, "shroomlight");
+            side(k, 7 * m, 9, 0, "shroomlight");
+            side(k, 4 * m, 0, 2, "dark_oak_fence");
+            side(k, 4 * m, 1, 2, "lantern[hanging=false]");
         }
-        for (int y = 5; y <= top - 2; y++) {
-            turned(k, PLANE + 1, y, PLANE + 2, tall ? "dark_oak_stairs[facing=north,half=bottom]" : "dark_oak_trapdoor[facing=south,open=true,half=bottom]");
-            turned(k, PLANE + 2, y, PLANE + 1, tall ? "dark_oak_stairs[facing=west,half=bottom]" : "dark_oak_trapdoor[facing=east,open=true,half=bottom]");
-        }
-        // where the branches leave
-        turned(k, PLANE + 2, top - 1, PLANE, "dark_oak_stairs[facing=west,half=top]");
-        turned(k, PLANE, top - 1, PLANE + 2, "dark_oak_stairs[facing=north,half=top]");
-        for (int i = 2; i <= 4; i++) {
-            turned(k, PLANE + i, top, PLANE + 1, "dark_oak_log[axis=x]");
-            turned(k, PLANE + 1, top, PLANE + i, "dark_oak_log[axis=z]");
-            if (tall && i < 4) turned(k, PLANE + 1 - i, top, PLANE, "dark_oak_log[axis=x]");
-        }
+        turned(k, 8, 0, 8, "moss_block");
+        turned(k, 8, 1, 8, leaf(k % 2 == 0, 0.2));
     }
 
     private boolean free3(int k, int x, int y, int z) {
@@ -175,28 +257,6 @@ final class AutumnPortal {
         }
         return free(x, y, z);
     }
-
-    /** The same as at the spawn: 5 by 11, in obsidian. */
-    private void opening(int k) {
-        for (int y = -1; y <= HEIGHT; y++) {
-            for (int s = -HALF - 1; s <= HALF + 1; s++) {
-                boolean frame = y < 0 || y == HEIGHT || Math.abs(s) > HALF;
-                side(k, s, y, 0, frame ? "obsidian" : "nether_portal[axis=x]");
-            }
-        }
-        // three rows in all, like the trunks beside it: what is behind changes less often for those who walk by
-        for (int s = -3; s <= 3; s++) for (int y = 1; y <= 2; y++) side(k, s, HEIGHT + y, 0, "dark_oak_log[axis=x]");
-        for (int m = -1; m <= 1; m += 2) {
-            // posts beside the opening: never before it
-            String way = m > 0 ? "west" : "east";
-            side(k, 4 * m, HEIGHT, 2, "dark_oak_stairs[facing=" + way + ",half=top]");
-            side(k, 3 * m, HEIGHT, 1, "dark_oak_stairs[facing=" + (m > 0 ? "east" : "west") + ",half=top]");
-        }
-        for (int s = -2; s <= 2; s++) side(k, s, HEIGHT, 1, "dark_oak_slab[type=top]");
-        for (int s = -3; s <= 3; s++) side(k, s, HEIGHT + 1, 1, "dark_oak_stairs[facing=north,half=bottom]");
-    }
-
-    // ---------------------------------------------------------------- leaves
 
     private static String leaf(boolean yellow, double n) {
         String c = yellow ? n < 0.72 ? "yellow" : "orange" : n < 0.78 ? "orange" : n < 0.9 ? "red" : "yellow";
@@ -215,106 +275,71 @@ final class AutumnPortal {
         }
     }
 
-    private void crown(int k, boolean tall) {
-        if (tall) {
-            cloud(k, 6.8, 19, 6.8, 7.8, 1, true);
-            cloud(k, 6.5, 20, 6.5, 6.9, 1.05, true);
-            cloud(k, 6, 21, 6, 4.9, 1, true);
-            cloud(k, 5.6, 22, 5.6, 2.6, 1, true);
-            // the lower branch, outwards
-            cloud(k, 8.5, 13, 8, 3.7, 1.1, true);
-            cloud(k, 8.3, 14, 8, 2.6, 1, true);
-        } else {
-            cloud(k, 6.8, 13, 6.8, 6.6, 1, false);
-            cloud(k, 6.6, 14, 6.6, 5.9, 1.05, false);
-            cloud(k, 6.2, 15, 6.2, 4.2, 1, false);
-            cloud(k, 6, 16, 6, 2.2, 1, false);
-        }
-        // tufts on the trunk
-        int y = tall ? 8 : 7;
-        for (int[] c : new int[][] {{2, 1}, {3, 1}, {2, 2}, {1, 2}, {1, 3}}) {
-            turned(k, PLANE + c[0], y, PLANE + c[1], leaf(tall, noise(c[0], y, c[1] + k)));
-            if (c[0] + c[1] == 4) turned(k, PLANE + c[0], y + 1, PLANE + c[1], leaf(tall, 0.1));
-        }
-        // hanging lights under the outer branches
-        int low = tall ? 12 : 12;
-        turned(k, 8, low, 6, "iron_chain[axis=y]");
-        turned(k, 8, low - 1, 6, "lantern[hanging=true]");
-        if (free3(k, 8, low + 1, 6)) turned(k, 8, low + 1, 6, leaf(tall, 0.2));
-        turned(k, 6, tall ? 20 : 14, 6, "shroomlight");
+    private void crown(int k, boolean yellow) {
+        for (int i = 2; i <= 6; i++) turned(k, i, GROUND + 7 + i / 2, i, WOOD);
+        for (int i = 2; i <= 7; i++) turned(k, 0, GROUND + 10 + i / 3, i, "dark_oak_log[axis=z]");
+        cloud(k, 6.5, GROUND + 9, 6.5, 6.4, 1, yellow);
+        cloud(k, 6, GROUND + 10, 6, 7.4, 1.05, yellow);
+        cloud(k, 5.5, GROUND + 11, 5.5, 6.4, 1, yellow);
+        cloud(k, 3.5, GROUND + 13, 3.5, 6.5, 1, !yellow);
+        cloud(k, 3, GROUND + 14, 3, 5.6, 1.05, !yellow);
+        cloud(k, 2.5, GROUND + 15, 2.5, 4.2, 1, yellow);
+        cloud(k, 1.5, GROUND + 16, 1.5, 2.8, 1, yellow);
+        turned(k, 5, GROUND + 9, 5, "shroomlight");
+        turned(k, 7, GROUND + 8, 5, "iron_chain[axis=y]");
+        turned(k, 7, GROUND + 7, 5, "lantern[hanging=true]");
+        if (free3(k, 7, GROUND + 9, 5)) turned(k, 7, GROUND + 9, 5, leaf(yellow, 0.2));
     }
 
-    /** The leaves over the opening, one colour coming from each tree, and the roof behind them. */
+    /** Leaves over each opening, one colour from each side, below the bridges. */
     private void lintel(int k) {
-        boolean tallRight = k % 2 == 0;
-        for (int s = -5; s <= 5; s++) {
-            boolean yellow = s > 0 == tallRight;
-            double n = noise(s, 40 + k, 3);
-            if (free3(k, s, HEIGHT + 2, PLANE)) side(k, s, HEIGHT + 2, 0, leaf(yellow, n));
-            if (free3(k, s, HEIGHT + 2, PLANE + 1)) side(k, s, HEIGHT + 2, 1, leaf(yellow, noise(s, 41 + k, 4)));
-            if (n > 0.25 && free3(k, s, HEIGHT + 1, PLANE + 2)) side(k, s, HEIGHT + 1, 2, leaf(yellow, noise(s, 42 + k, 5)));
-            if (n > 0.55 && free3(k, s, HEIGHT + 2, PLANE + 2)) side(k, s, HEIGHT + 2, 2, leaf(yellow, n));
+        for (int s = -7; s <= 7; s++) {
+            boolean yellow = s > 0 == (k % 2 == 0);
+            for (int f = 1; f <= 2; f++) for (int y = HEIGHT + 2; y <= HEIGHT + 4; y++) {
+                double n = noise(s, y + 40 * k, f);
+                if (n < 0.25 + 0.2 * f - (Math.abs(s) > 5 ? -0.3 : 0) || !free3(k, s, y, PLANE - f)) continue;
+                side(k, s, y, f, leaf(yellow, noise(s, 41 + k, y + f)));
+            }
         }
-        for (int s = -3; s <= 3; s++) for (int f = -4; f < 0; f++) {
-            if (free3(k, s, HEIGHT + 2, PLANE + f)) side(k, s, HEIGHT + 2, f, leaf(noise(s, 50, f + 9 * k) < 0.5, 0.3));
+        for (int m = -1; m <= 1; m += 2) {
+            if (free3(k, 6 * m, HEIGHT - 1, PLANE - 2)) side(k, 6 * m, HEIGHT - 1, 2, "lantern[hanging=true]");
+            side(k, 6 * m, HEIGHT, 2, "dark_oak_log[axis=z]");
+            side(k, 6 * m, HEIGHT, 1, "dark_oak_log[axis=z]");
         }
     }
 
-    // ---------------------------------------------------------------- the foot
-
-    private void garden(int k) {
-        // red mushrooms on pink stems
-        mushroom(k, 7, 5);
-        mushroom(k, -6, 6);
-        if (k % 2 == 0) mushroom(k, 8, 3);
-        // red bushes against the roots
-        for (int[] c : new int[][] {{7, 2}, {7, 3}, {8, 2}, {-7, 3}, {-7, 2}, {6, 4}}) {
-            if (free3(k, c[0], -2, PLANE + c[1])) side(k, c[0], -2, c[1], leaf(false, noise(c[0], k, c[1]) < 0.6 ? 0.85 : 0.1));
+    /** A low wall all around, so that nobody falls in, open at the bridges. */
+    private void rim() {
+        for (int x = -FOOT; x <= FOOT; x++) for (int z = -FOOT; z <= FOOT; z++) {
+            int r = Math.max(Math.abs(x), Math.abs(z));
+            if (r < PLANE || !free(x, GROUND + 1, z)) continue;
+            if (Math.abs(x) <= 1) continue;
+            double n = noise(x, 70, z);
+            if (r == PLANE) {
+                set(x, GROUND + 1, z, stone(x, 70, z));
+                if (n < 0.3) set(x, GROUND + 2, z, leaf((x > 0) == (z > 0), noise(z, 71, x)));
+            } else if (n < 0.2) set(x, GROUND + 1, z, leaf((x > 0) == (z > 0), noise(z, 72, x)));
+            else if (n < 0.4) set(x, GROUND + 1, z, "short_grass");
+            else if (n < 0.5) set(x, GROUND + 1, z, "red_shrub");
         }
-        if (free3(k, 7, -1, PLANE + 2)) side(k, 7, -1, 2, "red_poplar_leaves[persistent=true]");
-        // plants on the upper tier, beside the way
-        plant(k, 6, 0, 1, "red_shrub");
-        plant(k, -6, 0, 2, "fern");
-        plant(k, 5, 0, 2, "short_grass");
-        plant(k, -5, 0, 2, "short_grass");
-        plant(k, 4, -2, 5, "fern");
-        plant(k, -4, -2, 5, "short_grass");
-        plant(k, 5, -2, 5, "short_grass");
-        plant(k, -5, -2, 5, "red_shrub");
     }
 
-    private void plant(int k, int s, int y, int f, String what) {
-        if (!free3(k, s, y, PLANE + f)) return;
-        int x = s;
-        int z = PLANE + f;
-        for (int i = 0; i < k; i++) {
-            int t = x;
-            x = -z;
-            z = t;
-        }
-        BlockData under = blocks.get(new At(x, y - 1, z));
-        if (under != null && org.bukkit.Tag.DIRT.isTagged(under.getMaterial())) set(x, y, z, what);
-    }
-
-    private void mushroom(int k, int s, int f) {
-        if (Math.abs(s) > FOOT || PLANE + f > FOOT + 2 || !free3(k, s, -2, PLANE + f)) return;
-        side(k, s, GROUND, f, "grass_block");
-        side(k, s, -2, f, "cherry_fence");
-        side(k, s, -1, f, "red_mushroom_block");
-    }
-
-    private void litter() {
+    private void garden() {
         String[] ways = {"north", "east", "south", "west"};
-        for (int x = -FOOT; x <= FOOT; x++) {
-            for (int z = -FOOT; z <= FOOT; z++) {
-                double n = noise(x, 60, z);
-                BlockData under = blocks.get(new At(x, GROUND, z));
-                if (under == null || !free(x, GROUND + 1, z)) continue;
-                boolean way = Math.min(Math.abs(x), Math.abs(z)) <= HALF;
-                if (n < 0.38) set(x, GROUND + 1, z, "leaf_litter[segment_amount=" + (1 + (int) (n * 100) % 4) + ",facing=" + ways[(int) (n * 1000) % 4] + "]");
-                else if (n < 0.48 && !way) set(x, GROUND + 1, z, "short_grass");
-                else if (n < 0.53 && !way) set(x, GROUND + 1, z, "red_shrub");
-                else if (n < 0.62) set(x, GROUND + 1, z, "moss_carpet");
+        for (int x = -ROOM; x <= ROOM; x++) for (int z = -ROOM; z <= ROOM; z++) {
+            BlockData under = blocks.get(new At(x, -1, z));
+            if (under == null || !free(x, 0, z)) continue;
+            double n = noise(x, 60, z);
+            boolean soil = org.bukkit.Tag.DIRT.isTagged(under.getMaterial());
+            if (n < (soil ? 0.35 : 0.12)) set(x, 0, z, "leaf_litter[segment_amount=" + (1 + (int) (n * 100) % 4) + ",facing=" + ways[(int) (n * 1000) % 4] + "]");
+            else if (!soil) continue;
+            else if (n < 0.47) set(x, 0, z, "short_grass");
+            else if (n < 0.55) set(x, 0, z, "red_shrub");
+            else if (n < 0.62) set(x, 0, z, "fern");
+            else if (n < 0.7) set(x, 0, z, "moss_carpet");
+            else if (n < 0.74) {
+                set(x, 0, z, "cherry_fence");
+                set(x, 1, z, "red_mushroom_block");
             }
         }
     }

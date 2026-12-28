@@ -1,0 +1,4 @@
+# cross.sh out sprint(1|0) secs [back] : from the hub straight through the west portal onto Bordeaux's land (or the other way), recorded frame by frame
+cd /private/tmp/claude-501/s/118418829849/scratchpad/rc; S=../lobby-run/in; E="execute in minecraft:overworld run tp Vp2"
+if [ -n "$4" ]; then echo "$E -540 80 -169.5 -90 0" > $S; sleep 4; echo "$E -533.5 73 -169.5 -90 0" > $S; else echo "$E 292.5 160 134.5 90 0" > $S; sleep 4; echo "$E 280.5 160 134.5 90 0" > $S; fi; sleep 3; echo "stop zz" > fab.in; sleep 0.3
+echo "key keySprint $2" > fab.in; echo "key keyUp 1" > fab.in; echo rec > fab.in; sleep $3; echo "stop $1" > fab.in; echo "key keyUp 0" > fab.in; echo "key keySprint 0" > fab.in; echo pos > fab.in; for i in $(seq 40); do grep -q "RC dumped $1 " fab.log && break; sleep 0.2; done; grep "RC pos" fab.log | tail -1

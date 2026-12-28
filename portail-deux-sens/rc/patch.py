@@ -1,0 +1,16 @@
+f="src/boot/rc/Hook.java"; s=open(f).read()
+def r(a,b):
+    global s
+    assert s.count(a)==1,(s.count(a),a); s=s.replace(a,b)
+r('Object rt = m(o, "mainRenderTarget")','Object rt = m(f(o, "gameRenderer"), "mainRenderTarget")')
+r('case "pos" ->','case "respawn" -> m(p, "respawn");\n            case "pos" ->')
+r('m(p, "getYRot"), null, 0, 0 };','m(p, "getYRot"), null, 0, 0, java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() };')
+r('%.3f,%.3f,%.3f,%.1f%n", i,','%.3f,%.3f,%.3f,%.1f,%.2f%n", i,')
+r("f[4], f[5]);\n","f[4], f[5], (long) f[9] / 1e6);\n")
+open(f,"w").write(s)
+f="src/agent/rcagent/Agent.java"; s=open(f).read()
+r("@Override public void accept(CodeBuilder cb, CodeElement e) { cb.with(e); }","@Override public void accept(CodeBuilder cb, CodeElement e) { if (mc) cb.with(e); }")
+r("ConstantDescs.CD_Object)); }","ConstantDescs.CD_Object)); else cb.return_(); }")
+r("t.printStackTrace(); return null; }","t.printStackTrace(); Runtime.getRuntime().halt(9); return null; }")
+r("ClassFile.StackMapsOption.DROP_STACK_MAPS.getClass() == null ? null : ","")
+open(f,"w").write(s)

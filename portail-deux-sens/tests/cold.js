@@ -1,0 +1,3 @@
+// builds or removes Lyon's portal without ever going to the hub
+const L=require('./lib.js'),{say,sleep,join}=L;setTimeout(()=>{console.log('TIMEOUT');process.exit(1)},30000);
+(async()=>{const b=await join('Teop');const said=[];b.on('messagestr',m=>said.push(m));await sleep(300);console.log('joined at',b.entity.position.toString());if(b.currentWindow)b.closeWindow(b.currentWindow);say('gamemode creative Teop');say('execute in minecraft:overworld run tp Teop 3988.5 100 2998.5 180 0');await sleep(2500);b.chat('/campus portail retour '+process.argv[2]);await sleep(5000);console.log(said.filter(m=>/ortail|cadre|lace/.test(m)).join(' | '));process.exit(0)})();

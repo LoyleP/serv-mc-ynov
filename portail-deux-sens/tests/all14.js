@@ -1,0 +1,11 @@
+// all14.js k : each campus in turn (every 3rd from k): what is seen through a hub portal must be, block for block, what is there once through; and they end up on their own land
+const L=require('./lib.js'),{say,sleep,join,ck,V}=L;setTimeout(()=>{console.log('TIMEOUT');process.exit(1)},100000);const k=+process.argv[2],N='Al'+k,O='execute in minecraft:overworld run ';
+const C='bordeaux connect nantes strasbourg rouen toulouse paris-ouest nice-sophia paris-est montpellier lyon rennes aix lille'.split(' ');const D=[['x',256,132,-1],['z',98,290,-1],['z',170,290,1],['x',328,132,1]];
+(async()=>{const b=await join(N);await sleep(700);if(b.currentWindow)b.closeWindow(b.currentWindow);say('gamemode creative '+N);b.creative.startFlying();b.physicsEnabled=false;
+for(let i=k;i<C.length;i+=3){const[ax,pl,u0,s]=D[i%4],P=(o,u=u0+2.5)=>ax==='x'?[pl+.5+o,160,u]:[u,160,pl+.5+o];const tp=p=>say(O+`tp ${N} ${p.join(' ')} ${Math.atan2(-(ax==='x'?s:0),ax==='x'?0:s)*180/Math.PI} 0`);
+say(`campus set ${N} ${C[i]}`);await sleep(300);tp(P(-s*7));await sleep(5500);
+const E=new V(...P(-s*7)).offset(0,1.62,0);const rays=()=>{const r=[];for(let a=0;a<24;a++)for(let j=0;j<24;j++){const u=u0+.05+4.9*a/23,y=159.1+10.8*j/23,g=ax==='z'?new V(u,y,pl+.5+s*.6):new V(pl+.5+s*.6,y,u),v=g.minus(E).normalize();let h='sky';for(let t=.02;t<95;t+=.08){const p=g.plus(v.scaled(t)),q=b.blockAt(p);if(!q){h='?';break}if(q.boundingBox==='block'){h=q.name+'@'+p.floored();break}}r.push(h)}return r};
+const before=rays();let moved=0;const f=()=>moved++;b._client.on('position',f);for(let o=-7;o<=4.5;o+=.28){b.entity.position.set(...P(s*o));await sleep(50)}await sleep(4500);b._client.removeListener('position',f);const after=rays();let bad=0,ok=0,ex='';before.forEach((h,q)=>{if(h==='?'||after[q]==='?')return;if(h===after[q])ok++;else{bad++;if(!ex)ex=h+' then '+after[q]}});
+const n=L.fs.readFileSync('lobby-run/out.txt','utf8').length;say(`data get entity ${N} Pos`);await sleep(500);const l=L.fs.readFileSync('lobby-run/out.txt','utf8').slice(n);const m=/\[(-?[\d.]+)d, (-?[\d.]+)d, (-?[\d.]+)d\]/.exec(l);
+ck(C[i],bad<=ok*.01&&ok>300&&moved===0,`same ${ok} different ${bad} ${ex} | now at ${m?m.slice(1).map(Number).map(Math.round).join(' '):'?'} pushed ${moved}`);say('hub '+N);tp([285,260,134]);await sleep(2500)}
+process.exit(0)})();

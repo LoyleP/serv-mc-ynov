@@ -1,0 +1,2 @@
+# circle.sh out : 12 s around Lyon's portal, looking at it
+cd /private/tmp/claude-501/s/118418829849/scratchpad/rc; echo "execute in minecraft:overworld run tp Vp2 3988.5 100 2984.5 0 -8" > ../lobby-run/in; sleep 5; echo rec > fab.in; echo "key keyRight 1" > fab.in; echo "turn -17.6" > fab.in; sleep 12; echo "turn 0" > fab.in; echo "key keyRight 0" > fab.in; echo "stop $1" > fab.in; for i in $(seq 40); do grep -q "RC dumped $1 " fab.log && break; sleep 0.2; done

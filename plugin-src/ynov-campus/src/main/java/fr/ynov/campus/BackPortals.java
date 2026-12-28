@@ -39,6 +39,8 @@ final class BackPortals {
     private static final int OFF = 1;
     /** How far the frame is looked at. */
     private static final int FRAME = 8;
+    /** In a garden the wall goes on up to the land: most of it is kept as a margin for those who fly out. */
+    private static final int SUNK = 2;
 
     private final YnovCampusPlugin plugin;
     private final File file;
@@ -64,6 +66,7 @@ final class BackPortals {
                 a.height = number(m, "height");
                 a.side = number(m, "side");
                 a.twin = number(m, "twin");
+                a.rim = number(m, "rim");
                 doors.computeIfAbsent(campus, k -> new ArrayList<>()).add(a);
             }
         }
@@ -82,7 +85,7 @@ final class BackPortals {
     private void save() {
         YamlConfiguration y = new YamlConfiguration();
         doors.forEach((campus, own) -> y.set(campus, own.stream().map(a -> Map.of("world", a.world.getName(), "along-x", a.alongX, "plane", a.plane,
-                "u", a.u, "y", a.y, "width", a.width, "height", a.height, "side", a.side, "twin", a.twin)).toList()));
+                "u", a.u, "y", a.y, "width", a.width, "height", a.height, "side", a.side, "twin", a.twin, "rim", a.rim)).toList()));
         try {
             y.save(file);
         } catch (IOException e) {
@@ -110,7 +113,7 @@ final class BackPortals {
     }
 
     static void measure(Door a) {
-        if (a.world.isChunkLoaded(a.midX2() >> 5, a.midZ2() >> 5)) a.frame = thick(a);
+        if (a.world.isChunkLoaded(a.midX2() >> 5, a.midZ2() >> 5)) a.frame = a.rim == 0 ? thick(a) : Math.min(SUNK, thick(a));
     }
 
     private static int thick(Door a) {
@@ -269,6 +272,10 @@ final class BackPortals {
         return o.alongX ? new int[] {0, off} : new int[] {off, 0};
     }
 
+    private static int across(int off) {
+        return off == 0 ? 0 : off < 0 ? off + 16 : off - 16;
+    }
+
     /** The shortest way to the same place in a chunk: from -8 to 7. */
     private static int near(int d) {
         return Math.floorMod(d + 8, 16) - 8;
@@ -299,17 +306,17 @@ final class BackPortals {
         int cx = p.getLocation().getBlockX() + near(m[0] - p.getLocation().getBlockX());
         int cz = p.getLocation().getBlockZ() + near(m[1] - p.getLocation().getBlockZ());
         int floor = p.getLocation().getBlockY() - AutumnPortal.GROUND - 1;
-        if (floor + AutumnPortal.TOP >= w.getMaxHeight()) return null;
+        if (floor + AutumnPortal.TOP >= w.getMaxHeight() || floor - 4 <= w.getMinHeight()) {
+            p.sendMessage("Pas assez de place ici, en hauteur ou en profondeur.");
+            return null;
+        }
         Map<AutumnPortal.At, BlockData> all = new java.util.LinkedHashMap<>();
         Map<AutumnPortal.At, BlockData> design = AutumnPortal.blocks();
         BlockData air = Material.AIR.createBlockData();
         int r = AutumnPortal.FOOT;
-        for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) { // room for it, and ground under it
-            for (int y = AutumnPortal.TOP; y > AutumnPortal.GROUND; y--) all.put(new AutumnPortal.At(x, y, z), air);
-            for (int y = AutumnPortal.GROUND - 1; y > AutumnPortal.GROUND - 12; y--) {
-                if (w.getBlockAt(cx + x, floor + y, cz + z).getType().isSolid()) break;
-                all.put(new AutumnPortal.At(x, y, z), Material.DIRT.createBlockData());
-            }
+        for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) { // room for it, down to the floor of the garden
+            int low = Math.max(Math.abs(x), Math.abs(z)) <= AutumnPortal.ROOM ? 0 : AutumnPortal.GROUND + 1;
+            for (int y = AutumnPortal.TOP; y >= low; y--) all.put(new AutumnPortal.At(x, y, z), air);
         }
         design.forEach((at, d) -> {
             boolean inside = Math.max(Math.abs(at.x()), Math.abs(at.z())) <= r;
@@ -338,13 +345,16 @@ final class BackPortals {
             p.sendMessage("Impossible de garder une copie du terrain, rien n'a été construit.");
             return null;
         }
-        if (p.getGameMode() != org.bukkit.GameMode.SPECTATOR) p.teleport(new Location(w, cx + 0.5, floor + AutumnPortal.GROUND + 1, cz + r + 4.5, 180, -8));
+        if (p.getGameMode() != org.bukkit.GameMode.SPECTATOR) p.teleport(new Location(w, cx + 0.5, floor + AutumnPortal.GROUND + 1, cz + r - 0.5, 180, 15));
         place(w, cx, floor, cz, all, () -> {
             List<Door> own = new ArrayList<>();
             for (Door o : hub) {
                 int[] to = beside(o, hub);
-                Door a = opening(w.getBlockAt(cx + to[0], floor, cz + to[1]), o.alongX);
-                if (a != null) add(own, a, o, campus, hub);
+                // seen from the garden, in the wall across: people walk away from it on the way they came
+                Door a = opening(w.getBlockAt(cx + across(to[0]), floor, cz + across(to[1])), o.alongX);
+                if (a == null) continue;
+                a.rim = floor + AutumnPortal.GROUND;
+                add(own, a, o, campus, hub);
             }
             doors.put(campus, own);
             list();

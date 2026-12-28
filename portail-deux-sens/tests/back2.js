@@ -1,0 +1,10 @@
+// hub -> campus -> hub -> campus, on foot, through each pair, running or walking; the game must never be moved by the server
+const L=require('./lib.js'),{say,sleep,join,ck}=L;setTimeout(()=>{console.log('TIMEOUT');process.exit(1)},75000);const O='execute in minecraft:overworld run ',R=process.argv[2];
+const D=[['x',256,1,90,134.5,3984],['z',98,1,180,292.5,2994],['z',170,-1,0,292.5,3002],['x',328,-1,-90,134.5,3992]];
+const where=async n=>{const f=__dirname+'/lobby-run/out.txt',k=L.fs.statSync(f).size;say(`data get entity ${n} Pos`);for(let i=0;i<40;i++){await sleep(50);const m=L.fs.readFileSync(f).subarray(k).toString().match(new RegExp(n+' has the following entity data: \\[([-\\d.]+)d, ([-\\d.]+)d, ([-\\d.]+)d'));if(m)return m.slice(1).map(Number)}return null};
+(async()=>{await Promise.all(D.map(async([ax,pl,s,yaw,c,cp],i)=>{await sleep(i*250);const n='Tw'+R+i,b=await join(n);await sleep(700);if(b.currentWindow)b.closeWindow(b.currentWindow);say('gamemode survival '+n);say(`campus set ${n} lyon`);let back=0,snd=0;b._client.on('position',()=>back++);b._client.on('sound_effect',p=>{});await sleep(3000);
+say(O+`tp ${n} ${ax==='x'?pl+.5+s*8:c} 159 ${ax==='x'?c:pl+.5+s*8} ${yaw} 0`);await sleep(3500);back=0;const log=[];
+const ang=y=>{const t=Math.PI-y*Math.PI/180;return t};
+for(let k=0;k<4;k++){const out=k%2===0;await b.look(ang(out?yaw:yaw+180),0,true);const z0=b.entity.position.clone();b.setControlState('sprint',k>1);b.setControlState('forward',true);const t=Date.now();while(b.entity.position.distanceTo(z0)<(k?12:14)&&Date.now()-t<4500)await sleep(10);b.clearControlStates();await sleep(300);const w=await where(n);const v=w&&(ax==='x'?w[0]:w[2]);
+const good=w&&(out?(v-cp-.5)*-s>.3&&Math.abs(v-cp)<16&&w[0]>3000:(v-pl-.5)*s>.3&&Math.abs(v-pl)<16&&w[0]<1000);log.push(`${out?'out':'back'}${good?'':' WRONG'} ${w}`);if(!good)ck(n+' leg '+k,false,log.at(-1));await sleep(1500)}
+ck(`pair ${ax}${pl}`,!back&&!log.some(l=>/WRONG/.test(l)),`moved by the server ${back} | `+log.join(' | '))}));process.exit(0)})();

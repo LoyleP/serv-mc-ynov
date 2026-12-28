@@ -1,0 +1,3 @@
+// the user's own spot: builds the portal there
+const L=require('./lib.js'),{say,sleep,join}=L;setTimeout(()=>{console.log('TIMEOUT');process.exit(1)},30000);
+(async()=>{say('op Teop');const b=await join('Teop');const said=[];b.on('messagestr',m=>said.push(m));await sleep(500);if(b.currentWindow)b.closeWindow(b.currentWindow);say('gamemode creative Teop');b.creative.startFlying();b.physicsEnabled=false;say('execute in minecraft:overworld run tp Teop 3984.67 100 2991.64 180 0');await sleep(5000);b.chat('/campus portail retour annuler');await sleep(4000);b.chat('/campus portail retour construire');await sleep(5000);console.log(said.filter(m=>/ortail|cadre|lace/.test(m)).join(' | '));process.exit(0)})();

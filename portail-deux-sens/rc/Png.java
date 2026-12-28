@@ -1,0 +1,3 @@
+import java.awt.image.*;import java.io.*;import java.util.*;import javax.imageio.*;
+/** Png out.png cols raw... */
+public class Png{public static void main(String[] a)throws Exception{int c=Integer.parseInt(a[1]);List<BufferedImage> l=new ArrayList<>();for(int i=2;i<a.length;i++){var d=new DataInputStream(new BufferedInputStream(new FileInputStream(a[i]),1<<20));int w=d.readInt(),h=d.readInt();var b=new BufferedImage(w,h,1);for(int y=0;y<h;y++)for(int x=0;x<w;x++)b.setRGB(x,y,d.readInt());l.add(b);}int w=l.get(0).getWidth(),h=l.get(0).getHeight(),r=(l.size()+c-1)/c;var o=new BufferedImage(w*c,h*r,1);var g=o.createGraphics();for(int i=0;i<l.size();i++)g.drawImage(l.get(i),i%c*w,i/c*h,null);ImageIO.write(o,"png",new File(a[0]));}}

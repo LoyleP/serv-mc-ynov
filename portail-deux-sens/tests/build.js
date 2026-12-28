@@ -1,0 +1,4 @@
+// an operator builds the autumn portal on Bordeaux's land with the command
+const L=require('./lib.js'),{say,sleep,join}=L;setTimeout(()=>{console.log('TIMEOUT');process.exit(1)},55000);const N='Buop',[X,Z,cmd]=[+process.argv[2],+process.argv[3],process.argv[4]||'construire'];
+(async()=>{say('op '+N);const b=await join(N);const said=[];b.on('messagestr',m=>said.push(m));await sleep(800);if(b.currentWindow)b.closeWindow(b.currentWindow);say('gamemode creative '+N);say(`execute in minecraft:overworld run tp ${N} ${X} 200 ${Z}`);b.creative.startFlying();await sleep(3500);say(`execute in minecraft:overworld positioned ${X} 0 ${Z} positioned over motion_blocking_no_leaves run tp ${N} ~ ~ ~ 0 0`);await sleep(5000);
+said.length=0;const y=b.entity.position.y;console.log('ground',b.entity.position.toString());b.chat('/campus portail retour '+cmd);await sleep(4000);console.log(said.filter(m=>/ortail|lace|campus/.test(m)).join('\n'));process.exit(0)})();

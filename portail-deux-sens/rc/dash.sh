@@ -1,0 +1,3 @@
+# dash.sh out sprint(1|0) x : from 22 blocks away, straight through the north portal and 12 blocks on
+cd /private/tmp/claude-501/s/118418829849/scratchpad/rc; S=../lobby-run/in; E="execute in minecraft:overworld run tp Vp2"; echo "time set 4000" > $S; echo "$E 292.5 157 134.5 180 0" > $S; sleep 2.5; echo "$E ${3:-292.5} 159 ${5:-120.5} 180 0" > $S; sleep 2.5
+echo "key keySprint $2" > fab.in; echo "key keyUp 1" > fab.in; echo rec > fab.in; sleep $4; echo "stop $1" > fab.in; echo "key keyUp 0" > fab.in; echo "key keySprint 0" > fab.in; for i in $(seq 40); do grep -q "RC dumped $1 " fab.log && break; sleep 0.2; done

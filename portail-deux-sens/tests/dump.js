@@ -1,0 +1,2 @@
+const L=require('./lib.js'),{say,sleep,join,V}=L;setTimeout(()=>process.exit(1),30000);const N='Dump';(async()=>{const b=await join(N);await sleep(600);if(b.currentWindow)b.closeWindow(b.currentWindow);say('gamemode spectator '+N);say(`execute in minecraft:overworld run tp ${N} -507.5 74 -169.5 0 0`);await sleep(5000);
+for(const z of [-158,-157])for(let y=74;y>=54;y--)console.log(z,y,[...Array(15)].map((_,i)=>((b.blockAt(new V(-515+i,y,z))||{}).name||'?').slice(0,9)).join(' '));process.exit(0)})();
