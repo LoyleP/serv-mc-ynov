@@ -423,6 +423,18 @@ items:
     material: FIREWORK_ROCKET
     amount: 32
     buy: 96
+  phantom-membrane:
+    stall: special
+    name: "Membrane de phantom (réparer les élytres)"
+    material: PHANTOM_MEMBRANE
+    amount: 1
+    buy: 250
+  anvil:
+    stall: special
+    name: "Enclume"
+    material: ANVIL
+    amount: 1
+    buy: 400
   music-disc:
     stall: special
     name: "Disque de musique (au hasard)"

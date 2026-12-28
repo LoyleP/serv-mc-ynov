@@ -469,11 +469,18 @@ final class GameFeed {
             boolean full = o.last == null || !o.synced.contains(p.getUniqueId());
             if (full && whole == null) whole = patches(o, null, now);
             if (!full && changes == null) changes = patches(o, o.last, now);
-            for (ClientboundMapItemDataPacket m : full ? whole : changes) {
-                c.connection.channel.write(m); // straight to the network thread: the usual way waits for the next tick
+            List<ClientboundMapItemDataPacket> all = full ? whole : changes, late = new ArrayList<>();
+            for (ClientboundMapItemDataPacket m : all) {
+                if (o.size == Size.GIANT && m.mapId().id() % 2 != 0) late.add(m);
+                else c.connection.channel.write(m); // straight to the network thread: the usual way waits for the next tick
                 changed += m.colorPatch().map(q -> q.width() * q.height()).orElse(0);
             }
             c.connection.channel.flush();
+            // the player's game redraws every map that changed within one frame: half of a giant screen at a time
+            if (!late.isEmpty()) artist.schedule(() -> guard(() -> {
+                late.forEach(c.connection.channel::write);
+                c.connection.channel.flush();
+            }), PICTURE / 2, TimeUnit.MILLISECONDS);
             got.add(p.getUniqueId());
         }
         bytes += changed;

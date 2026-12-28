@@ -1276,6 +1276,7 @@ final class Roulette extends CasinoGame implements Listener {
         p.sendMessage(mm(PREFIX + number(n) + " <white>" + color(n) + ". " + call(n) + "."));
         for (String l : lines.size() > 8 ? lines.subList(0, 8) : lines) p.sendMessage(mm("  " + l));
         p.sendMessage(mm("  " + sum + (lost < 0 ? " <gray>(" + yc(back + lost) + " de mise et " + yc(-lost) + " de gain)" : "") + trial));
+        if (lost < 0 && !s.trial && GameCamera.real(p)) Bukkit.broadcast(mm(PREFIX + "<white>" + p.getName() + " <gray>gagne <yellow>" + yc(back) + " <gray>sur le " + number(n) + " <gray>!"));
         if (s.gone) return;
         p.showTitle(Title.title(Component.empty(), mm(sum + trial), Title.Times.times(java.time.Duration.ofMillis(200), java.time.Duration.ofSeconds(3), java.time.Duration.ofMillis(500))));
         if (lost < 0) {

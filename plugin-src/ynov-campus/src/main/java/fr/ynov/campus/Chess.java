@@ -893,6 +893,10 @@ final class Chess extends CasinoGame implements Listener {
             s.player.playSound(s.player, winner == null ? Sound.BLOCK_NOTE_BLOCK_PLING : winner == s ? Sound.UI_TOAST_CHALLENGE_COMPLETE : Sound.BLOCK_NOTE_BLOCK_BASS, 0.8f, winner == s ? 1 : 0.8f);
             s.title.text(mm("<b>" + (winner == null ? "<yellow>PARTIE NULLE" : winner == s ? "<green>GAGNÉ !" : "<red>PERDU")));
         }
+        if (winner != null && winner.player != null && t.game.played.size() > 1 && GameCamera.real(winner.player)) {
+            Seat loser = t.other(winner);
+            Bukkit.broadcast(mm(PREFIX + "<white>" + name(winner) + " <gray>bat " + (loser.level != null ? "l'ordinateur (" + level(loser.level) + ")" : "<white>" + name(loser)) + " <gray>!"));
+        }
         refresh(t);
         if (t != bots) return;
         int number = t.number;

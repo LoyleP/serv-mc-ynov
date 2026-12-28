@@ -812,7 +812,11 @@ final class Blackjack extends CasinoGame implements Listener {
         p.showTitle(Title.title(Component.empty(), mm(sum + (t.bet == 0 ? " <gray>(essai)" : "")), Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(2), Duration.ofMillis(500))));
         if (won) {
             chips(t, -0.25, Math.max(back - t.stake(), bets.getFirst()), Material.YELLOW_CONCRETE);
-            if (t.bet > 0) t.staked.text(mm("<green><b>+" + back));
+            if (t.bet > 0) {
+                t.staked.text(mm("<green><b>+" + back));
+                if (GameCamera.real(p)) Bukkit.broadcast(mm(PREFIX + "<white>" + p.getName()
+                        + (o == BlackjackRules.Outcome.BLACKJACK ? " <gray>fait un blackjack et gagne <yellow>" : " <gray>gagne <yellow>") + yc(back) + " <gray>!"));
+            }
             p.playSound(p, o == BlackjackRules.Outcome.WIN ? Sound.ENTITY_PLAYER_LEVELUP : Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1);
             world.spawnParticle(Particle.HAPPY_VILLAGER, t.cloth.at(world, WIDTH / 2, ROW + ROW_DEPTH / 2, 0.3), 20, 0.8, 0.1, 0.3);
         } else {

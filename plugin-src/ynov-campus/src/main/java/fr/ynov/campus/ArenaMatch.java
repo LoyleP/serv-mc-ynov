@@ -1883,6 +1883,11 @@ final class ArenaMatch {
             c.player.playSound(c.player.getLocation(), won ? Sound.UI_TOAST_CHALLENGE_COMPLETE : Sound.ENTITY_WITHER_DEATH, 0.6f, 1);
             c.player.sendMessage(mm(b.toString()));
         }
+        List<String> won = champs.stream().filter(c -> c.side == winner && c.player != null && !c.gone).map(c -> "<white>" + MM.escapeTags(c.name)).toList();
+        if (!won.isEmpty()) {
+            boolean alone = champs.stream().noneMatch(c -> c.side != winner && c.player != null);
+            Bukkit.broadcast(mm("<gold>Arène <dark_gray>» " + String.join("<gray>, ", won) + (won.size() > 1 ? " <gray>gagnent" : " <gray>gagne") + " la partie" + (alone ? " contre l'ordinateur" : "") + " !"));
+        }
         after(8 * 20, () -> arena.close(this));
     }
 

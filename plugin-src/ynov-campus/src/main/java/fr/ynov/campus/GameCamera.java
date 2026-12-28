@@ -258,6 +258,11 @@ final class GameCamera implements Listener {
         }
     }
 
+    /** False for the bots that play when nobody does. */
+    static boolean real(Player p) {
+        return Bukkit.getPlayer(p.getUniqueId()) != null;
+    }
+
     /** Someone who is not there: does nothing, answers no to everything and looks at "eye"'s direction. */
     static Player bot(String name, Location eye) {
         UUID id = UUID.randomUUID();

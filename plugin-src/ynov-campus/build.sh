@@ -5,7 +5,7 @@ set -e
 cd "${0:A:h}"
 ROOT="${PWD:h:h}"
 JDK="$ROOT/tools/jdk/Contents/Home/bin"
-CP="$ROOT/survival/plugins/worldedit-bukkit-7.4.6.jar:$ROOT/survival/versions/26.3/paper-26.3.jar:$(find "$ROOT/survival/libraries" -name '*.jar' | tr '\n' ':')"
+CP="$ROOT/survival/plugins/worldedit-bukkit-7.4.6.jar:$ROOT/_nitro-test/versions/26.4.1/paper-26.4.1.jar:$(find "$ROOT/_nitro-test/libraries" -name '*.jar' | tr '\n' ':')"
 rm -rf build && mkdir -p build/classes
 "$JDK/javac" --release 25 -encoding UTF-8 -Xlint:deprecation -cp "$CP" -d build/classes $(find src/main/java -name '*.java')
 cp src/main/resources/* build/classes/

@@ -103,7 +103,7 @@ coins:
   per-active-hour: 10
   event-win: 150            # to every player of the winning campus
 
-# /sethome, /home, /tpa, /back, /spawn: same warm-up as /hub, no cooldown.
+# /sethome, /home, /tpa, /back, /spawn: same warm-up as /hub. Only /tpa has a cooldown.
 casino:                     # slot machines (/campus casino place <bet>) blackjack and roulette (blue portals)
   bets: [10, 50, 100]       # allowed bets, one per machine
   roulette-max-plein: 50    # highest bet on one number; a bet on n numbers can go n times higher
@@ -117,6 +117,10 @@ casino:                     # slot machines (/campus casino place <bet>) blackja
 homes:
   max: 3                    # homes per player (admins: no limit)
   tpa-expire-seconds: 60    # a /tpa request is forgotten after this
+  tpa-cooldown-seconds: 300 # between two /tpa, for the one who moves and the one they join; never to the Nether or the End
+
+chest-guard: true           # in a chest, each player can only take what they put there
+fair-minimap: true          # asks Xaero's minimap to switch off its cave map and its player radar
 
 # Chat. <campus> = coloured campus tag, <name> = player name, <message> = what they typed (plain text: players
 # cannot use colours or links). The campus channel (/cc) is per server.
@@ -362,6 +366,11 @@ messages:
   tpa-accepted: "<green>{player} a accepté la téléportation."
   tpa-denied: "<gray>Demande de {player} refusée."
   tpa-denied-by: "<red>{player} a refusé ta demande."
+  chest-not-yours: "<red>Cet objet appartient à {player}."
+  chest-not-empty: "<red>Impossible de le casser : il contient des objets de {player}."
+  chest-busy: "<red>{player} l'utilise en ce moment."
+  tpa-not-here: "<red>Impossible de rejoindre quelqu'un dans le Nether ou dans l'End."
+  tpa-cooldown: "<red>Prochain /tpa possible dans {time}."
   tpa-none: "<gray>Aucune demande de téléportation en attente."
   back-none: "<gray>Aucune position précédente."
   cc-no-campus: "<red>Choisis d'abord ton campus pour utiliser le chat de campus."

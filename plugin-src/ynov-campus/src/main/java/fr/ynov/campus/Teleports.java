@@ -1,5 +1,6 @@
 package fr.ynov.campus;
 
+import net.kyori.adventure.text.Component;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -49,6 +50,8 @@ final class Teleports implements Listener, CommandExecutor, TabCompleter {
     private final YamlConfiguration homes;
     private final int maxHomes;
     private final long requestMs;
+    /** One /tpa per player in this time, for the one who moves and the one they join: a find is not shared with everybody. */
+    private final RateLimiter joins;
     private final Map<UUID, Request> requests = new ConcurrentHashMap<>();
     private final Map<UUID, Location> back = new ConcurrentHashMap<>();
 
@@ -59,6 +62,8 @@ final class Teleports implements Listener, CommandExecutor, TabCompleter {
         this.homes = YamlConfiguration.loadConfiguration(file);
         this.maxHomes = plugin.getConfig().getInt("homes.max", 3);
         this.requestMs = plugin.getConfig().getLong("homes.tpa-expire-seconds", 60) * 1000L;
+        this.joins = new RateLimiter(1000, 86_400_000L,
+                plugin.getConfig().getLong("homes.tpa-cooldown-seconds", 300) * 1000L, System::currentTimeMillis);
     }
 
     @Override
@@ -202,9 +207,36 @@ final class Teleports implements Listener, CommandExecutor, TabCompleter {
         }
         Player mover = r.here() ? player : from;
         Player dest = r.here() ? from : player;
+        boolean free = mover.hasPermission(Moderation.MOD);
+        if (!free && !joinable(dest)) {
+            player.sendMessage(plugin.msg("tpa-not-here"));
+            from.sendMessage(plugin.msg("tpa-not-here"));
+            return;
+        }
+        UUID a = mover.getUniqueId();
+        UUID b = dest.getUniqueId();
+        if (!free) {
+            long wait = joins.tryAcquire(a);
+            if (wait == 0 && (wait = joins.tryAcquire(b)) > 0) joins.undo(a);
+            if (wait > 0) {
+                Component no = plugin.msg("tpa-cooldown", "time", Durations.human(wait));
+                player.sendMessage(no);
+                from.sendMessage(no);
+                return;
+            }
+        }
         (mover == player ? from : player).sendMessage(plugin.msg("tpa-accepted", "player", player.getName()));
-        travel.go(mover, dest.getName(), () -> CompletableFuture.completedFuture(dest.isOnline() ? dest.getLocation() : null),
-                false, "travel-arrived-place");
+        travel.go(mover, dest.getName(), () -> CompletableFuture.completedFuture(
+                dest.isOnline() && (free || joinable(dest)) ? dest.getLocation() : null), false, "travel-arrived-place", () -> {
+                    if (free) return;
+                    joins.undo(a);
+                    joins.undo(b);
+                });
+    }
+
+    /** Nobody is brought to a fortress or an End city: the Nether and the End are travelled on foot. */
+    private static boolean joinable(Player dest) {
+        return dest.getWorld().getEnvironment() == org.bukkit.World.Environment.NORMAL;
     }
 
     // ---- /back

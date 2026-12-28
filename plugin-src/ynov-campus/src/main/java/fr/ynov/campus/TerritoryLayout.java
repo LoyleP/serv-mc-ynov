@@ -34,6 +34,45 @@ final class TerritoryLayout {
         return null;
     }
 
+    /** Land added to a campus by hand, both corners included. */
+    record Area(String campus, int minX, int minZ, int maxX, int maxZ) {
+
+        static Area of(String campus, int x1, int z1, int x2, int z2) {
+            return new Area(campus, Math.min(x1, x2), Math.min(z1, z2), Math.max(x1, x2), Math.max(z1, z2));
+        }
+
+        boolean meets(int x1, int z1, int x2, int z2) {
+            return x1 <= maxX && x2 >= minX && z1 <= maxZ && z2 >= minZ;
+        }
+
+        @Override
+        public String toString() {
+            return campus + " " + minX + " " + minZ + " " + maxX + " " + maxZ;
+        }
+    }
+
+    /** The same with the added land. */
+    static String owner(Map<String, int[]> centers, Iterable<Area> areas, Rules r, int x, int z) {
+        String o = owner(centers, r, x, z);
+        if (o != null) return o;
+        for (Area a : areas) if (a.meets(x, z, x, z)) return a.campus();
+        return null;
+    }
+
+    /** The other campus whose land this one would take, "" for the hub circle, or null if it is free. */
+    static String clash(Map<String, int[]> centers, Iterable<Area> areas, Rules r, Area a) {
+        long dx = Math.max(a.minX(), Math.min(a.maxX(), r.hubX())) - r.hubX();
+        long dz = Math.max(a.minZ(), Math.min(a.maxZ(), r.hubZ())) - r.hubZ();
+        if (dx * dx + dz * dz <= (long) r.hubFree() * r.hubFree()) return "";
+        int half = r.size() / 2;
+        for (Map.Entry<String, int[]> e : centers.entrySet()) {
+            int[] c = e.getValue();
+            if (!e.getKey().equals(a.campus()) && a.meets(c[0] - half, c[1] - half, c[0] + half - 1, c[1] + half - 1)) return e.getKey();
+        }
+        for (Area o : areas) if (!o.campus().equals(a.campus()) && a.meets(o.minX(), o.minZ(), o.maxX(), o.maxZ())) return o.campus();
+        return null;
+    }
+
     /** True if the two squares (centres a, b) overlap or are closer than the gap. */
     static boolean tooClose(int[] a, int[] b, Rules r) {
         int need = r.size() + r.gap();

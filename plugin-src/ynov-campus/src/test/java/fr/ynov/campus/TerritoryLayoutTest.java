@@ -56,6 +56,17 @@ public final class TerritoryLayoutTest {
                 "bordeaux".equals(TerritoryLayout.owner(placed, r, -2014, 0)) && TerritoryLayout.owner(placed, r, -2015, 0) == null);
         check("far away is free", TerritoryLayout.owner(placed, r, 50_000, 50_000) == null);
 
+        TerritoryLayout.Area strip = TerritoryLayout.Area.of("bordeaux", -2100, 50, -2015, -50);
+        List<TerritoryLayout.Area> added = List.of(strip);
+        check("added land belongs to its campus, corners included", "bordeaux".equals(TerritoryLayout.owner(placed, added, r, -2100, 50))
+                && "bordeaux".equals(TerritoryLayout.owner(placed, added, r, -2015, -50)));
+        check("one block further is free", TerritoryLayout.owner(placed, added, r, -2101, 0) == null
+                && TerritoryLayout.owner(placed, added, r, -2050, 51) == null);
+        check("land may touch its own campus", TerritoryLayout.clash(placed, added, r, TerritoryLayout.Area.of("bordeaux", -2200, 0, -2000, 40)) == null);
+        check("not on another campus's square", "bordeaux".equals(TerritoryLayout.clash(placed, List.of(), r, TerritoryLayout.Area.of("x", -2100, 0, -2014, 1))));
+        check("nor on its added land", "bordeaux".equals(TerritoryLayout.clash(placed, added, r, TerritoryLayout.Area.of("x", -2200, 0, -2100, 1))));
+        check("nor around the hub", "".equals(TerritoryLayout.clash(placed, added, r, TerritoryLayout.Area.of("bordeaux", -300, -116, -284, -116))));
+
         TerritoryLayout.Rules tight = new TerritoryLayout.Rules(2000, 1000, 0, 0, 300, 2500, 3000, 0.8, 200);
         check("reports what it cannot place", TerritoryLayout.place(ids, Map.of(), 1L, tight, (x, z) -> true)
                 .containsKey("!failed"));

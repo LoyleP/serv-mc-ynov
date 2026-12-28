@@ -92,7 +92,6 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private ViewPortals viewPortals;
     private GameCamera camera;
     private SpawnLights lamps;
-    private NightSky sky;
     private OpCape cape;
     private BuildCarry buildCarry;
     private boolean lobbyMode;
@@ -159,6 +158,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         }
         getServer().getPluginManager().registerEvents(new Protection(this), this);
         getServer().getPluginManager().registerEvents(new ServerGuard(this), this);
+        if (!lobbyMode && getConfig().getBoolean("chest-guard", true)) getServer().getPluginManager().registerEvents(new ChestGuard(this), this);
         afk = new Afk(this);
         getServer().getPluginManager().registerEvents(afk, this);
         getCommand("afk").setExecutor(afk);
@@ -219,9 +219,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 getServer().getPluginManager().registerEvents(camera, this);
                 try {
                     lamps = new SpawnLights(this);
-                    sky = new NightSky(this);
+                    new NightSky(this);
                 } catch (IOException | RuntimeException e) {
-                    getLogger().log(java.util.logging.Level.SEVERE, "Spawn lamps or night sky disabled", e);
+                    getLogger().log(java.util.logging.Level.SEVERE, "Spawn lamps disabled", e);
                 }
                 try {
                     if (getConfig().getBoolean("arena-enabled")) {
@@ -756,6 +756,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     // ---------------------------------------------------------------- events
 
+    /** Xaero's minimap reads this in a server message and switches off its cave map and radar; others see an empty line. */
+    private static final String FAIR_MINIMAP = "\u00a7f\u00a7a\u00a7i\u00a7r\u00a7x\u00a7a\u00a7e\u00a7r\u00a7o";
+
     /** No phantoms on this server. */
     @EventHandler
     public void onPhantom(com.destroystokyo.paper.event.entity.PhantomPreSpawnEvent event) {
@@ -767,6 +770,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
+        if (getConfig().getBoolean("fair-minimap", true)) player.sendMessage(Component.text(FAIR_MINIMAP));
         if (lobbyMode && !player.getInventory().contains(Material.COMPASS)) {
             player.getInventory().setItem(4, compass());
         }
@@ -840,6 +844,24 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     private final Set<UUID> portalBusy = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+    void backPortals(Player p, String[] args) {
+        if (viewPortals != null) viewPortals.admin(p, args);
+    }
+
+    void backPortalsChanged(String campus) {
+        if (viewPortals != null) viewPortals.changed(campus);
+    }
+
+    /** The spawn's nether portals, or those that lead back to it. */
+    private boolean ownPortal(Location l) {
+        return nearSpawnPortals(l) || viewPortals != null && viewPortals.frame(l);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPortalMob(org.bukkit.event.entity.CreatureSpawnEvent event) {
+        if (event.getSpawnReason() == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NETHER_PORTAL && ownPortal(event.getLocation())) event.setCancelled(true);
+    }
+
     /** Within spawn-portal-radius blocks of the lobby spot: its nether portals are campus portals. */
     boolean nearSpawnPortals(Location l) {
         if (!singleMode || l == null) return false;
@@ -853,11 +875,16 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     public void onSpawnPortal(org.bukkit.event.player.PlayerMoveEvent event) {
         Location to = event.getTo();
         if (!singleMode || event.getFrom().getBlock().equals(to.getBlock())) return;
-        if (to.getBlock().getType() != Material.NETHER_PORTAL || !nearSpawnPortals(to)) return;
+        if (to.getBlock().getType() != Material.NETHER_PORTAL || !ownPortal(to)) return;
         Player player = event.getPlayer();
         if (viewPortals != null && viewPortals.open(player)) return; // they see their campus and walk into it
         if (!portalBusy.add(player.getUniqueId())) return;
         UUID uuid = player.getUniqueId();
+        if (!nearSpawnPortals(to)) { // a way back that they cannot see through
+            OpCape.off(player).teleportAsync(lobbyLocation());
+            Bukkit.getScheduler().runTaskLater(this, () -> portalBusy.remove(uuid), 60L);
+            return;
+        }
         if (onboardCurrent(player) == Onboarding.SELL) { // onboarding: sell the starter gold before leaving
             player.sendMessage(msg("portal-sell-first"));
             Bukkit.getScheduler().runTaskLater(this, () -> portalBusy.remove(uuid), 60L);
@@ -891,12 +918,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     /** The spawn's portals never lead to the Nether, for players or anything else. */
     @EventHandler(ignoreCancelled = true)
     public void onSpawnPortalTravel(org.bukkit.event.entity.EntityPortalEvent event) {
-        if (nearSpawnPortals(event.getFrom())) event.setCancelled(true);
+        if (ownPortal(event.getFrom())) event.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onSpawnPortalTravel(org.bukkit.event.player.PlayerPortalEvent event) {
-        if (nearSpawnPortals(event.getFrom())) event.setCancelled(true);
+        if (ownPortal(event.getFrom())) event.setCancelled(true);
     }
 
     /** Teleports to the campus spawn, makes it the respawn point, and records that the player started there. */
@@ -1469,7 +1496,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     /** True where blocks must not be edited: the whole lobby, and every campus spawn island plus a margin. */
     boolean isProtected(Location l) {
         if (lobbyMode) return true;
-        if (inLobbyArea(l)) return true;
+        if (inLobbyArea(l) || viewPortals != null && viewPortals.frame(l)) return true;
         if (!l.getWorld().getName().equals(getConfig().getString("spawn-world", "world"))) return false;
         List<Integer> crop = getConfig().getIntegerList("zone-crop");
         int half = singleMode ? getConfig().getInt("marker-protect-radius", 8)
@@ -1825,10 +1852,6 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             case "lampes" -> {
                 if (lamps == null) sender.sendMessage("The spawn lamps are not enabled here.");
                 else lamps.admin(sender, args);
-            }
-            case "ciel" -> {
-                if (sky == null) sender.sendMessage("The night sky is not enabled here.");
-                else sky.admin(sender, args);
             }
             case "podium" -> {
                 if (podium == null) sender.sendMessage("The podium is not enabled here.");

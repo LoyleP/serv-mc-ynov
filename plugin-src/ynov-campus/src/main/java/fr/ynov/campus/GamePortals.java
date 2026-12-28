@@ -133,7 +133,8 @@ final class GamePortals implements Listener {
                 save();
                 p.sendMessage("Portail retiré.");
             }
-            default -> p.sendMessage("Utilise : /campus portail <arene|blackjack|roulette|echecs|bientot> [titre], ou /campus portail retirer. Place-toi dans l'ouverture du cadre.");
+            case "retour" -> plugin.backPortals(p, args);
+            default -> p.sendMessage("Utilise : /campus portail <arene|blackjack|roulette|echecs|bientot> [titre], /campus portail retour [construire|annuler|guide|retirer], ou /campus portail retirer. Place-toi dans l'ouverture du cadre.");
         }
     }
 
@@ -174,7 +175,7 @@ final class GamePortals implements Listener {
     }
 
     /** The free blocks around "from" in the plane of the wall, or null if they are not enclosed. */
-    private static Set<Long> opening(Block from, boolean alongX) {
+    static Set<Long> opening(Block from, boolean alongX) {
         Set<Long> seen = new HashSet<>();
         ArrayDeque<int[]> todo = new ArrayDeque<>();
         int u0 = alongX ? from.getX() : from.getZ();
