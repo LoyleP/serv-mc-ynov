@@ -115,6 +115,17 @@ final class Onboarding {
         glow.update(selling);
     }
 
+    static String step(int step) {
+        return STEPS.get(step);
+    }
+
+    /** How many players are at each step, the last one being those who finished. */
+    int[] counts(java.util.Set<String> without) {
+        int[] out = new int[DONE + 1];
+        for (String id : data.getKeys(false)) if (!without.contains(id)) out[Math.min(DONE, Math.max(0, data.getInt(id)))]++;
+        return out;
+    }
+
     private int step(UUID id) {
         return data.getInt(id.toString(), DONE);
     }

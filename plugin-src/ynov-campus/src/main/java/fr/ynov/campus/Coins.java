@@ -47,7 +47,6 @@ final class Coins implements Listener, CommandExecutor {
             plugin.sync(() -> {
                 Player p = Bukkit.getPlayer(id);
                 if (p == null) return;
-                if (plugin.arena() != null && plugin.arena().playing(p)) return; // the match has its own panel
                 net.kyori.adventure.text.Component name = net.kyori.adventure.text.Component.text("Solde : ",
                         net.kyori.adventure.text.format.NamedTextColor.GRAY)
                         .append(net.kyori.adventure.text.Component.text(CoinStore.format(balance),

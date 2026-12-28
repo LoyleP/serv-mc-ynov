@@ -102,6 +102,7 @@ final class DiscordGate implements Listener, AutoCloseable {
         String name = connection.getProfile().getName();
         try {
             if (linked(uuid)) return;
+            plugin.arrived(uuid);
         } catch (SQLException e) {
             plugin.getLogger().warning("Discord link check failed: " + e.getMessage());
             connection.disconnect(Component.text("Vérification indisponible, réessaie dans un instant."));

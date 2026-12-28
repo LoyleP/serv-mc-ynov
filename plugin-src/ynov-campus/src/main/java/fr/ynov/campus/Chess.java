@@ -454,26 +454,9 @@ final class Chess extends CasinoGame implements Listener {
 
     // ---------------------------------------------------------------- the room
 
-    /** The other games' room, but with a step for a player on each side of the table. */
     @Override
     void build(Room r) {
-        for (int x = -6; x <= 6; x++) {
-            boolean side = Math.abs(x) == 6, lit = Math.floorMod(x, 3) == 0;
-            for (int z = -6; z <= 6; z++) {
-                boolean end = Math.abs(z) == 6, step = Math.abs(z) > 3 && !end && !side, lamp = !side && !end && lit && z % 2 == 0;
-                set(r.cx + x, FLOOR, z, side || end ? Material.DARK_OAK_PLANKS : Material.SPRUCE_PLANKS);
-                set(r.cx + x, FLOOR + 9, z, lamp ? Material.SHROOMLIGHT : Material.DARK_OAK_PLANKS);
-                for (int y = 1; y <= 8; y++) {
-                    Material m = Material.AIR;
-                    if (side || end) m = y == 8 ? Material.STRIPPED_DARK_OAK_LOG : end && !side && y > 3 ? Material.BLACK_WOOL : Material.DARK_OAK_PLANKS;
-                    else if (step && y <= 2) m = y == 2 ? Material.RED_WOOL : Material.DARK_OAK_PLANKS;
-                    else if (Math.abs(z) == 3 && y == 2) m = Material.BARRIER; // the players stand over the edge of the table
-                    else if (Math.abs(z) == 2 && y >= 3 && y <= 7) m = Material.BARRIER; // and go no further
-                    else if (y == 8 && lamp) m = Material.LIGHT;
-                    set(r.cx + x, FLOOR + y, z, m);
-                }
-            }
-        }
+        hall(r);
     }
 
     /** What the south player sees at a place, seen the same way by the north player. */
@@ -892,6 +875,10 @@ final class Chess extends CasinoGame implements Listener {
             s.player.showTitle(Title.title(mm("<b>" + head), mm("<white>" + why), Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(3), Duration.ofMillis(500))));
             s.player.playSound(s.player, winner == null ? Sound.BLOCK_NOTE_BLOCK_PLING : winner == s ? Sound.UI_TOAST_CHALLENGE_COMPLETE : Sound.BLOCK_NOTE_BLOCK_BASS, 0.8f, winner == s ? 1 : 0.8f);
             s.title.text(mm("<b>" + (winner == null ? "<yellow>PARTIE NULLE" : winner == s ? "<green>GAGNÉ !" : "<red>PERDU")));
+        }
+        if (winner != null && winner.player != null && t.game.played.size() > 1 && GameCamera.real(winner.player)) {
+            Seat loser = t.other(winner);
+            Bukkit.broadcast(mm(PREFIX + "<white>" + name(winner) + " <gray>bat " + (loser.level != null ? "l'ordinateur (" + level(loser.level) + ")" : "<white>" + name(loser)) + " <gray>!"));
         }
         refresh(t);
         if (t != bots) return;

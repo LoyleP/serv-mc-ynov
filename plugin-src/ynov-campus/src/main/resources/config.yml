@@ -103,7 +103,7 @@ coins:
   per-active-hour: 10
   event-win: 150            # to every player of the winning campus
 
-# /sethome, /home, /tpa, /back, /spawn: same warm-up as /hub, no cooldown.
+# /sethome, /home, /tpa, /back, /spawn: same warm-up as /hub. Only /tpa has a cooldown.
 casino:                     # slot machines (/campus casino place <bet>) blackjack and roulette (blue portals)
   bets: [10, 50, 100]       # allowed bets, one per machine
   roulette-max-plein: 50    # highest bet on one number; a bet on n numbers can go n times higher
@@ -117,6 +117,10 @@ casino:                     # slot machines (/campus casino place <bet>) blackja
 homes:
   max: 3                    # homes per player (admins: no limit)
   tpa-expire-seconds: 60    # a /tpa request is forgotten after this
+  tpa-cooldown-seconds: 300 # between two /tpa, for the one who moves and the one they join; never to the Nether or the End
+
+chest-guard: true           # in a chest, each player can only take what they put there
+fair-minimap: true          # asks Xaero's minimap to switch off its cave map and its player radar
 
 # Chat. <campus> = coloured campus tag, <name> = player name, <message> = what they typed (plain text: players
 # cannot use colours or links). The campus channel (/cc) is per server.
@@ -150,6 +154,12 @@ stats-page:
   directory: /var/lib/ynov-web
   every-seconds: 300
   include-player-names: false
+
+# Statistics: /stats on Discord, for its administrators (needs the bot, discord.yml). Play sessions, time per activity and where players leave; never what
+# they write. Names are kept with it, so tell the players. Deleted after keep-days.
+player-stats:
+  enabled: true
+  keep-days: 365
 
 # Discord: posts boss kills and inter-campus events (start, results) in a channel. Never the chat. The webhook
 # URL is a secret: it goes in /etc/ynov/secrets.env as YNOV_DISCORD_WEBHOOK, never here. Survival only.
@@ -335,7 +345,7 @@ messages:
   shop-sell-hint: "<gray>Pour <white>échanger</white> contre des Ycoins : clic droit sur l'objet, ou va au stand <white>Ycoins</white>."
   board-carry: "<gold>Tu portes le panneau. <gray>Vise pour le déplacer · molette : taille · accroupi + molette : distance · F : tourner · clic gauche : pencher (accroupi = sens inverse) · <white>clic droit pour le poser</white>."
   board-carry-bar: "<gold>Taille {size} · {distance} m · Tourner {angle}° · Pencher {tilt}°  <white>· clic droit : poser"
-  board-jeux: "<gold><b>MINI-JEUX</b></gold><newline><white>Viens jouer dans la caverne !<newline><newline><red><b>Arène</b></red> : combats en équipe<newline><green><b>Blackjack</b></green> : bats le croupier<newline><light_purple><b>Roulette</b></light_purple> : mise sur ton numéro<newline><yellow><b>Échecs</b></yellow> : contre un joueur ou l'ordinateur<newline><newline><aqua>Descends et entre dans un portail bleu"
+  board-jeux: "<gold><b>MINI-JEUX</b></gold><newline><white>Viens jouer dans la caverne !<newline><newline><aqua><b>Miam</b></aqua> : aligne la nourriture, un défi par jour<newline><green><b>Blackjack</b></green> : bats le croupier<newline><light_purple><b>Roulette</b></light_purple> : mise sur ton numéro<newline><yellow><b>Échecs</b></yellow> : contre un joueur ou l'ordinateur<newline><newline><aqua>Descends et entre dans un portail bleu"
   board-placed: "<green>Panneau posé. <gray>/campus shop board move à côté pour le reprendre."
   shop-bought: "<green>Acheté : <white>{lots} x {item}</white> pour <white>{coins}</white>."
   shop-mystery: "<gold>La boîte mystère contenait : <white>{item}</white> !"
@@ -362,6 +372,11 @@ messages:
   tpa-accepted: "<green>{player} a accepté la téléportation."
   tpa-denied: "<gray>Demande de {player} refusée."
   tpa-denied-by: "<red>{player} a refusé ta demande."
+  chest-not-yours: "<red>Cet objet appartient à {player}."
+  chest-not-empty: "<red>Impossible de le casser : il contient des objets de {player}."
+  chest-busy: "<red>{player} l'utilise en ce moment."
+  tpa-not-here: "<red>Impossible de rejoindre quelqu'un dans le Nether ou dans l'End."
+  tpa-cooldown: "<red>Prochain /tpa possible dans {time}."
   tpa-none: "<gray>Aucune demande de téléportation en attente."
   back-none: "<gray>Aucune position précédente."
   cc-no-campus: "<red>Choisis d'abord ton campus pour utiliser le chat de campus."
@@ -437,5 +452,6 @@ messages:
 # Players never shown on the Ycoins podium.
 podium-hidden: [Arthurfdv]
 
-# The one-lane team arena (/arene). false hides it completely.
-arena-enabled: true
+# The food game (blue portal "miam"): Ycoins for finishing the daily challenge, once a day. 0 for none.
+miam:
+  daily-reward: 30

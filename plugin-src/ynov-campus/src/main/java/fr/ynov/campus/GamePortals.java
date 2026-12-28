@@ -53,10 +53,11 @@ final class GamePortals implements Listener {
     private static final MiniMessage MM = MiniMessage.miniMessage();
     private static final int MAX_CELLS = 300;
     private static final String SOON = "bientot";
-    private static final String ARENA = "arene";
+    private static final String SNACKS = "miam";
     private static final String BLACKJACK = "blackjack";
     private static final String ROULETTE = "roulette";
     private static final String CHESS = "echecs";
+    private static final String POOL = "billard";
 
     /** A rectangle of the opening: "u" runs along the wall. */
     private record Part(int u, int y, int width, int height) {
@@ -122,7 +123,7 @@ final class GamePortals implements Listener {
         }
         String sub = args.length < 2 ? "" : args[1].toLowerCase(Locale.ROOT);
         switch (sub) {
-            case ARENA, BLACKJACK, ROULETTE, CHESS, SOON -> create(p, sub, args.length > 2 ? String.join(" ", List.of(args).subList(2, args.length)) : null);
+            case SNACKS, BLACKJACK, ROULETTE, CHESS, POOL, SOON -> create(p, sub, args.length > 2 ? String.join(" ", List.of(args).subList(2, args.length)) : null);
             case "retirer" -> {
                 Integer id = nearest(p.getLocation());
                 if (id == null) {
@@ -133,7 +134,7 @@ final class GamePortals implements Listener {
                 save();
                 p.sendMessage("Portail retiré.");
             }
-            default -> p.sendMessage("Utilise : /campus portail <arene|blackjack|roulette|echecs|bientot> [titre], ou /campus portail retirer. Place-toi dans l'ouverture du cadre.");
+            default -> p.sendMessage("Utilise : /campus portail <miam|blackjack|roulette|echecs|billard|bientot> [titre], ou /campus portail retirer. Place-toi dans l'ouverture du cadre.");
         }
     }
 
@@ -238,16 +239,12 @@ final class GamePortals implements Listener {
 
     // ---------------------------------------------------------------- players
 
-    /** Joins once per crossing. Someone who appears in the veil (back from a match) has to step out first. */
+    /** Joins once per crossing. Someone who appears in the veil (back from a game) has to step out first. */
     private void enter() {
         if (portals.isEmpty()) return;
         inside.keySet().removeIf(id -> Bukkit.getPlayer(id) == null);
         worlds.keySet().removeIf(id -> Bukkit.getPlayer(id) == null);
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (plugin.arena() != null && plugin.arena().playing(p)) {
-                inside.remove(p.getUniqueId());
-                continue;
-            }
             if (worlds.put(p.getUniqueId(), p.getWorld()) != p.getWorld()) inside.remove(p.getUniqueId()); // back from a game
             Set<Integer> now = new HashSet<>();
             portals.forEach((id, o) -> {
@@ -261,10 +258,11 @@ final class GamePortals implements Listener {
 
     private void use(Player p, Portal o) {
         p.playSound(p.getLocation(), Sound.BLOCK_PORTAL_TRIGGER, 0.25f, 1.8f);
-        if (o.game.equals(ARENA) && plugin.arena() != null) plugin.arena().portal(p);
+        if (o.game.equals(SNACKS) && plugin.snacks() != null) plugin.snacks().portal(p);
         else if (o.game.equals(BLACKJACK) && plugin.blackjack() != null) plugin.blackjack().portal(p);
         else if (o.game.equals(ROULETTE) && plugin.roulette() != null) plugin.roulette().portal(p);
         else if (o.game.equals(CHESS) && plugin.chess() != null) plugin.chess().portal(p);
+        else if (o.game.equals(POOL) && plugin.pool() != null) plugin.pool().portal(p);
         else p.sendActionBar(MM.deserialize("<aqua>Ce mini-jeu arrive bientôt."));
     }
 
@@ -272,17 +270,19 @@ final class GamePortals implements Listener {
 
     private Component label(Portal o) {
         String status = switch (o.game) {
-            case ARENA -> plugin.arena() == null ? null : plugin.arena().status();
+            case SNACKS -> plugin.snacks() == null ? null : plugin.snacks().status();
             case BLACKJACK -> plugin.blackjack() == null ? null : plugin.blackjack().status();
             case ROULETTE -> plugin.roulette() == null ? null : plugin.roulette().status();
             case CHESS -> plugin.chess() == null ? null : plugin.chess().status();
+            case POOL -> plugin.pool() == null ? null : plugin.pool().status();
             default -> null;
         };
         String title = o.title != null ? MM.escapeTags(o.title) : switch (o.game) {
-            case ARENA -> "Arène";
+            case SNACKS -> "Miam";
             case BLACKJACK -> "Blackjack";
             case ROULETTE -> "Roulette";
             case CHESS -> "Échecs";
+            case POOL -> "Billard";
             default -> "Mini-jeu";
         };
         return MM.deserialize("<aqua><b>" + title + "</b></aqua>" + (status == null ? "<newline><gray>Bientôt" : status.isEmpty() ? "" : "<newline>" + status));
@@ -376,6 +376,10 @@ final class GamePortals implements Listener {
             Portal o = new Portal();
             o.game = s.getString("game", SOON);
             o.title = s.getString("title");
+            if (o.game.equals("arene")) { // the game that was there before
+                o.game = SNACKS;
+                o.title = null;
+            }
             o.world = w;
             o.alongX = s.getBoolean("along-x");
             o.plane = s.getInt("plane");

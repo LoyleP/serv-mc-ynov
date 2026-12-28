@@ -309,6 +309,10 @@ final class GameFeed {
                 BlockData m = b.getBlock();
                 return new Thing('B', id, move, change, x, y, z, e.getYaw(), e.getPitch(), d.getTransformation(), m.getMapColor().asRGB(), 0, m.getMaterial().name().endsWith("GLASS"), turns, null, 0);
             }
+            int food = d instanceof TextDisplay t ? Snacks.color(t.text()) : -1;
+            int ball = d instanceof TextDisplay t ? Pool.color(t) : -1;
+            if (ball != -1) return new Thing(ball < 0 ? 'N' : 'O', id, move, change, x, y, z, e.getYaw(), e.getPitch(), d.getTransformation(), Math.max(0, ball), 0, false, turns, null, 0);
+            if (food >= 0) return new Thing('F', id, move, change, x, y, z, e.getYaw(), e.getPitch(), d.getTransformation(), food, 0, false, turns, null, 0);
             if (d instanceof TextDisplay t) return new Thing('T', id, move, change, x, y, z, e.getYaw(), e.getPitch(), d.getTransformation(), 0, 0, false, turns, t.text(), 0);
             return new Thing('I', id, Math.max(1, move), 0, x, y, z, 0, 0, null, d instanceof ItemDisplay i && i.getItemStack().getType().isBlock() && !i.getItemStack().isEmpty()
                     ? i.getItemStack().getType().createBlockData().getMapColor().asRGB() : 0xffe060, 0, false, true, null, 0);
@@ -469,11 +473,18 @@ final class GameFeed {
             boolean full = o.last == null || !o.synced.contains(p.getUniqueId());
             if (full && whole == null) whole = patches(o, null, now);
             if (!full && changes == null) changes = patches(o, o.last, now);
-            for (ClientboundMapItemDataPacket m : full ? whole : changes) {
-                c.connection.channel.write(m); // straight to the network thread: the usual way waits for the next tick
+            List<ClientboundMapItemDataPacket> all = full ? whole : changes, late = new ArrayList<>();
+            for (ClientboundMapItemDataPacket m : all) {
+                if (o.size == Size.GIANT && m.mapId().id() % 2 != 0) late.add(m);
+                else c.connection.channel.write(m); // straight to the network thread: the usual way waits for the next tick
                 changed += m.colorPatch().map(q -> q.width() * q.height()).orElse(0);
             }
             c.connection.channel.flush();
+            // the player's game redraws every map that changed within one frame: half of a giant screen at a time
+            if (!late.isEmpty()) artist.schedule(() -> guard(() -> {
+                late.forEach(c.connection.channel::write);
+                c.connection.channel.flush();
+            }), PICTURE / 2, TimeUnit.MILLISECONDS);
             got.add(p.getUniqueId());
         }
         bytes += changed;
@@ -566,6 +577,22 @@ final class GameFeed {
                     out.add(at(quad(m.transformPosition(new Vector3f(-w / 2, 0, 0)), m.transformDirection(new Vector3f(w, 0, 0)), m.transformDirection(new Vector3f(0, h, 0)), 0, 255, i), at));
                 }
             }
+            case 'N' -> {
+            }
+            case 'O' -> { // a round ball: the same bar turned four times, or a piece of its band
+                if ((t.rgb & Pool.SQUARE) != 0) {
+                    apply(m, t.shape);
+                    out.add(at(quad(m.transformPosition(new Vector3f(-0.0875f, 0.025f, 0)), m.transformDirection(new Vector3f(0.2f, 0, 0)), m.transformDirection(new Vector3f(0, 0.2f, 0)), t.rgb & 0xffffff, 255, null), at));
+                    break;
+                }
+                apply(m, t.shape).translate(0.01875f, 0.11875f, 0);
+                for (int k = 0; k < 4; k++) {
+                    float w = 0.1625f * 0.924f, h = 0.1625f * 0.383f;
+                    Matrix4f n = new Matrix4f(m).rotateZ((float) (k * Math.PI / 4));
+                    out.add(at(quad(n.transformPosition(new Vector3f(-w / 2, -h / 2, 0)), n.transformDirection(new Vector3f(w, 0, 0)), n.transformDirection(new Vector3f(0, h, 0)), t.rgb, 255, null), at));
+                }
+            }
+            case 'F' -> cube(out, apply(m, t.shape).translate(-0.055f, 0.07f, 0).scale(0.16f, 0.16f, 0.02f), at, t.rgb, 255);
             case 'I' -> cube(out, new Matrix4f().translate(-0.17f, -0.17f, -0.17f).scale(0.34f), at, t.rgb, 255);
             default -> {
                 m = new Matrix4f().rotateY((float) Math.toRadians(-t.yaw)).scale((float) (t.high / 1.95));

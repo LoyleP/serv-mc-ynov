@@ -84,15 +84,15 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private Shop shop;
     private SlotMachines slots;
     /** Null on the lobby server, or if its world could not be created. */
-    private Arena arena;
     private Blackjack blackjack;
     private Roulette roulette;
     private Chess chess;
+    private Snacks snacks;
+    private Pool pool;
     private GamePortals portals;
     private ViewPortals viewPortals;
     private GameCamera camera;
     private SpawnLights lamps;
-    private NightSky sky;
     private OpCape cape;
     private BuildCarry buildCarry;
     private boolean lobbyMode;
@@ -124,6 +124,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private CampusEvents events;
     private Quests quests;
     private Afk afk;
+    /** Null when player-stats is off. */
+    private volatile PlayStats playStats;
     /** Null when no webhook is configured, and always on the lobby (nothing to relay there). */
     private DiscordWebhook discord;
     /** Null without plugins/YnovCampus/discord.yml. */
@@ -159,6 +161,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         }
         getServer().getPluginManager().registerEvents(new Protection(this), this);
         getServer().getPluginManager().registerEvents(new ServerGuard(this), this);
+        if (!lobbyMode && getConfig().getBoolean("chest-guard", true)) getServer().getPluginManager().registerEvents(new ChestGuard(this), this);
         afk = new Afk(this);
         getServer().getPluginManager().registerEvents(afk, this);
         getCommand("afk").setExecutor(afk);
@@ -209,6 +212,18 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 } catch (RuntimeException e) {
                     getLogger().log(java.util.logging.Level.SEVERE, "Chess disabled", e);
                 }
+                try {
+                    pool = new Pool(this);
+                    getServer().getPluginManager().registerEvents(pool, this);
+                } catch (RuntimeException e) {
+                    getLogger().log(java.util.logging.Level.SEVERE, "Pool disabled", e);
+                }
+                try {
+                    snacks = new Snacks(this);
+                    getServer().getPluginManager().registerEvents(snacks, this);
+                } catch (SQLException | RuntimeException e) {
+                    getLogger().log(java.util.logging.Level.SEVERE, "Snacks disabled", e);
+                }
                 cape = new OpCape(this);
                 getServer().getPluginManager().registerEvents(cape, this);
                 portals = new GamePortals(this);
@@ -219,21 +234,12 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 getServer().getPluginManager().registerEvents(camera, this);
                 try {
                     lamps = new SpawnLights(this);
-                    sky = new NightSky(this);
+                    new NightSky(this);
                 } catch (IOException | RuntimeException e) {
-                    getLogger().log(java.util.logging.Level.SEVERE, "Spawn lamps or night sky disabled", e);
+                    getLogger().log(java.util.logging.Level.SEVERE, "Spawn lamps disabled", e);
                 }
-                try {
-                    if (getConfig().getBoolean("arena-enabled")) {
-                        arena = new Arena(this);
-                        getServer().getPluginManager().registerEvents(arena, this);
-                        getCommand("arene").setExecutor(arena);
-                    } else {
-                        getCommand("arene").setPermission("ynov.arene.off"); // nobody has it: the command stays hidden
-                    }
-                } catch (RuntimeException e) {
-                    getLogger().log(java.util.logging.Level.SEVERE, "Arena disabled", e);
-                }
+                ArenaReturn left = new ArenaReturn(this);
+                if (left.needed()) getServer().getPluginManager().registerEvents(left, this);
             }
             if (!lobbyMode && Bukkit.getPluginManager().getPlugin("WorldEdit") != null) {
                 buildCarry = new BuildCarry(this);
@@ -249,6 +255,14 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             campusChat = new CampusChat(this);
             getServer().getPluginManager().registerEvents(campusChat, this);
             getCommand("cc").setExecutor(campusChat);
+            if (!lobbyMode && getConfig().getBoolean("player-stats.enabled", true)) {
+                try {
+                    playStats = new PlayStats(this);
+                    getServer().getPluginManager().registerEvents(playStats, this);
+                } catch (SQLException e) {
+                    getLogger().warning("Player statistics disabled: " + e.getMessage());
+                }
+            }
             if (!lobbyMode) {
                 discord = DiscordWebhook.fromEnv(System.getenv(DiscordWebhook.ENV),
                         getConfig().getString("discord.username", "Serveur Minecraft Ynov"), getLogger()::warning);
@@ -287,6 +301,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         if (board != null) board.remove();
+        if (playStats != null && store != null) playStats.stop();
         if (ledger != null && store != null) flushPoints();
         if (events != null && store != null) events.stop();
         if (territories != null) territories.saveAll();
@@ -300,8 +315,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         if (blackjack != null) blackjack.stop();
         if (roulette != null) roulette.stop();
         if (chess != null) chess.stop();
+        if (snacks != null) snacks.stop();
+        if (pool != null) pool.stop();
         if (slots != null) slots.stopAll();
-        if (arena != null) arena.stop();
         if (quests != null && store != null) quests.stop();
         if (store != null) store.close();
         if (discord != null) discord.close();
@@ -450,7 +466,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             getLogger().warning("discord.yml needs token, guild and channel: bot disabled");
             return;
         }
-        bot = new DiscordBot(token, guild, channel, this::botAnswer, getLogger()::warning);
+        bot = new DiscordBot(token, guild, channel, this::botAnswer, playStats, getLogger()::warning);
         String logs = c.getString("logs", "");
         if (!logs.isBlank()) {
             bot.logTo(logs);
@@ -522,7 +538,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     }
 
     /** The plaza with its cliffs and trees: falling from the lamp parkour does not hurt. */
-    private boolean nearSpawn(Location l) {
+    boolean nearSpawn(Location l) {
         Location c = lobbyLocation();
         return c != null && c.getWorld().equals(l.getWorld())
                 && Math.abs(l.getX() - c.getX()) <= 48 && Math.abs(l.getZ() - c.getZ()) <= 48;
@@ -614,14 +630,36 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         return chess;
     }
 
-    /** True for someone at a table or in the arena. */
+    /** True for someone at a table. */
     boolean inGame(Player p) {
-        return arena != null && arena.playing(p) || blackjack != null && blackjack.playing(p) || roulette != null && roulette.playing(p)
-                || chess != null && chess.playing(p);
+        return blackjack != null && blackjack.playing(p) || roulette != null && roulette.playing(p)
+                || chess != null && chess.playing(p) || snacks != null && snacks.playing(p) || pool != null && pool.playing(p);
     }
 
-    Arena arena() {
-        return arena;
+    Pool pool() {
+        return pool;
+    }
+
+    Snacks snacks() {
+        return snacks;
+    }
+
+    boolean away(Player p) {
+        return afk != null && afk.isAfk(p);
+    }
+
+    /** Someone reached the server, before the Discord sign-in. */
+    void arrived(UUID player) {
+        if (playStats != null) playStats.arrived(player);
+    }
+
+    /** Campus owning this spot, or null. */
+    String landOf(Location l) {
+        return territories == null ? null : territories.ownerAt(l);
+    }
+
+    int[] onboardingSteps(Set<String> without) {
+        return onboarding == null ? new int[Onboarding.DONE + 1] : onboarding.counts(without);
     }
 
     boolean watching(Player p) {
@@ -756,6 +794,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     // ---------------------------------------------------------------- events
 
+    /** Xaero's minimap reads this in a server message and switches off its cave map and radar; others see an empty line. */
+    private static final String FAIR_MINIMAP = "\u00a7f\u00a7a\u00a7i\u00a7r\u00a7x\u00a7a\u00a7e\u00a7r\u00a7o";
+
     /** No phantoms on this server. */
     @EventHandler
     public void onPhantom(com.destroystokyo.paper.event.entity.PhantomPreSpawnEvent event) {
@@ -767,6 +808,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
+        if (getConfig().getBoolean("fair-minimap", true)) player.sendMessage(Component.text(FAIR_MINIMAP));
         if (lobbyMode && !player.getInventory().contains(Material.COMPASS)) {
             player.getInventory().setItem(4, compass());
         }
@@ -1030,7 +1072,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         Location spawn = lobbyLocation();
         for (Player p : Bukkit.getOnlinePlayers()) {
             Location at = p.getLocation();
-            if (List.of("arene", "casino", "roulette", "echecs").contains(at.getWorld().getName())) continue;
+            if (List.of("casino", "roulette", "echecs", "miam", "billard").contains(at.getWorld().getName())) continue;
             if (spawn != null && at.getWorld() == spawn.getWorld() && at.distanceSquared(spawn) < 100 * 100) continue;
             if (afk != null && afk.isAfk(p) || onboardCurrent(p) != Onboarding.DONE) continue;
             p.sendMessage(msg("hub-reminder"));
@@ -1825,10 +1867,6 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             case "lampes" -> {
                 if (lamps == null) sender.sendMessage("The spawn lamps are not enabled here.");
                 else lamps.admin(sender, args);
-            }
-            case "ciel" -> {
-                if (sky == null) sender.sendMessage("The night sky is not enabled here.");
-                else sky.admin(sender, args);
             }
             case "podium" -> {
                 if (podium == null) sender.sendMessage("The podium is not enabled here.");

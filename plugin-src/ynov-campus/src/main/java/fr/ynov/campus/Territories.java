@@ -60,6 +60,8 @@ final class Territories implements Listener, CommandExecutor {
     private final TerritoryLayout.Rules rules;
     private final Map<String, int[]> fixed = new LinkedHashMap<>();
     private volatile Map<String, int[]> centers = Map.of();
+    /** Land added by hand: /campus territories add. */
+    private volatile List<TerritoryLayout.Area> areas = List.of();
     private MapView view;
     private final Map<UUID, String> lastOwner = new HashMap<>();
 
@@ -77,6 +79,7 @@ final class Territories implements Listener, CommandExecutor {
         if (f != null) for (String id : f.getKeys(false)) fixed.put(id, new int[] {f.getInt(id + ".x"), f.getInt(id + ".z")});
         load();
         Bukkit.getScheduler().runTaskTimer(plugin, this::borderTick, 40L, 20L);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::outlines, 40L, 10L);
         Bukkit.getScheduler().runTaskTimer(plugin, this::saveAll, 6000L, 6000L);
         for (Player p : Bukkit.getOnlinePlayers()) loadSeen(p.getUniqueId()); // after /reload
     }
@@ -169,7 +172,7 @@ final class Territories implements Listener, CommandExecutor {
     /** Campus owning this spot, or null for free land. */
     String ownerAt(Location l) {
         if (centers.isEmpty() || l.getWorld() == null || !l.getWorld().getName().equals(world())) return null;
-        return TerritoryLayout.owner(centers, rules, l.getBlockX(), l.getBlockZ());
+        return TerritoryLayout.owner(centers, areas, rules, l.getBlockX(), l.getBlockZ());
     }
 
     /** True if this player may not change or open things here (someone else's territory, and not staff). */
@@ -193,6 +196,16 @@ final class Territories implements Listener, CommandExecutor {
         ConfigurationSection s = y.getConfigurationSection("centers");
         if (s != null) for (String id : s.getKeys(false)) out.put(id, new int[] {s.getInt(id + ".x"), s.getInt(id + ".z")});
         centers = Map.copyOf(out);
+        List<TerritoryLayout.Area> added = new ArrayList<>();
+        for (String line : y.getStringList("areas")) {
+            try {
+                String[] a = line.split(" ");
+                added.add(TerritoryLayout.Area.of(a[0], Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4])));
+            } catch (RuntimeException e) {
+                plugin.getLogger().warning("territories.yml, area not understood: " + line);
+            }
+        }
+        areas = List.copyOf(added);
         computeTerrain();
         World w = Bukkit.getWorld(world());
         if (y.isInt("map-id")) view = Bukkit.getMap(y.getInt("map-id"));
@@ -233,13 +246,155 @@ final class Territories implements Listener, CommandExecutor {
                             + ".." + (c[0] + half) + ", z " + (c[1] - half) + ".." + (c[1] + half) + ")"
                             + (fixed.containsKey(e.getKey()) ? "  [fixed]" : ""));
                 }
+                for (TerritoryLayout.Area a : areas) sender.sendMessage("- " + a.campus() + ", added: " + describe(a));
             }
             case "here" -> {
                 if (!(sender instanceof Player p)) return;
                 String o = ownerAt(p.getLocation());
                 sender.sendMessage(o == null ? "Free land here." : "Territory of " + o + ".");
             }
-            default -> sender.sendMessage("Usage: /campus territories <generate [seed] | list | here>");
+            case "add" -> add(sender, args);
+            case "remove" -> remove(sender);
+            case "cancel" -> {
+                if (sender instanceof Player p && corners.remove(p.getUniqueId()) != null) p.sendMessage("Cancelled, nothing was added.");
+            }
+            default -> sender.sendMessage("Usage: /campus territories <generate [seed] | list | here | add <campus> [x1 z1 x2 z2] | cancel | remove>");
+        }
+    }
+
+    // ---- land added by hand
+
+    /** The first corner chosen by an operator, and outlines still shown after adding: until when. */
+    private record Corner(String campus, int x, int z) {
+    }
+
+    private record Shown(TerritoryLayout.Area area, int until) {
+    }
+
+    private final Map<UUID, Corner> corners = new HashMap<>();
+    private final Map<UUID, Shown> shown = new HashMap<>();
+
+    private static String describe(TerritoryLayout.Area a) {
+        return "x " + a.minX() + ".." + a.maxX() + ", z " + a.minZ() + ".." + a.maxZ()
+                + " (" + ((long) a.maxX() - a.minX() + 1) + " x " + ((long) a.maxZ() - a.minZ() + 1) + " blocks)";
+    }
+
+    /** Once in each of two opposite corners, or with both corners written out. */
+    private void add(CommandSender sender, String[] args) {
+        Campus c = args.length < 3 ? null : plugin.campus(args[2].toLowerCase(Locale.ROOT));
+        if (c == null || args.length != 3 && args.length != 7) {
+            sender.sendMessage("Usage: /campus territories add <campus>, once in each of two opposite corners (or add <campus> <x1> <z1> <x2> <z2>)");
+            return;
+        }
+        if (args.length == 7) {
+            try {
+                add(sender, TerritoryLayout.Area.of(c.id(), Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5]), Integer.parseInt(args[6])));
+            } catch (NumberFormatException e) {
+                sender.sendMessage("The coordinates must be whole numbers.");
+            }
+            return;
+        }
+        if (!(sender instanceof Player p)) {
+            sender.sendMessage("From the console, write both corners: add <campus> <x1> <z1> <x2> <z2>");
+            return;
+        }
+        if (!p.getWorld().getName().equals(world())) {
+            p.sendMessage("Territories only exist in the main world.");
+            return;
+        }
+        Location l = p.getLocation();
+        Corner first = corners.get(p.getUniqueId());
+        if (first == null || !first.campus().equals(c.id())) {
+            corners.put(p.getUniqueId(), new Corner(c.id(), l.getBlockX(), l.getBlockZ()));
+            shown.remove(p.getUniqueId());
+            p.sendMessage("First corner set. Go to the opposite corner and type the same command again (/campus territories cancel to stop).");
+            return;
+        }
+        TerritoryLayout.Area a = TerritoryLayout.Area.of(c.id(), first.x(), first.z(), l.getBlockX(), l.getBlockZ());
+        if (add(p, a)) {
+            corners.remove(p.getUniqueId());
+            shown.put(p.getUniqueId(), new Shown(a, Bukkit.getCurrentTick() + 300));
+        }
+    }
+
+    private boolean add(CommandSender sender, TerritoryLayout.Area a) {
+        String clash = TerritoryLayout.clash(centers, areas, rules, a);
+        Location hub = plugin.lobbyLocation();
+        int r = plugin.getConfig().getInt("lobby-radius", 16);
+        if (clash == null && hub != null && hub.getWorld() != null && hub.getWorld().getName().equals(world())
+                && a.meets(hub.getBlockX() - r, hub.getBlockZ() - r, hub.getBlockX() + r, hub.getBlockZ() + r)) clash = "";
+        if (clash != null) {
+            sender.sendMessage("Not added: this area overlaps " + (clash.isEmpty() ? "the hub." : "the territory of " + clash + "."));
+            return false;
+        }
+        if (areas.contains(a)) {
+            sender.sendMessage("Not added: " + a.campus() + " already has this area.");
+            return false;
+        }
+        List<TerritoryLayout.Area> now = new ArrayList<>(areas);
+        now.add(a);
+        if (!keep(sender, now)) return false;
+        plugin.audit(sender, "added land to " + a.campus() + ": " + describe(a));
+        sender.sendMessage("Added to " + a.campus() + ": " + describe(a) + ", at every height. To undo, stand in it and type /campus territories remove");
+        return true;
+    }
+
+    private void remove(CommandSender sender) {
+        if (!(sender instanceof Player p)) return;
+        Location l = p.getLocation();
+        TerritoryLayout.Area in = null; // the last one added there
+        if (p.getWorld().getName().equals(world())) for (TerritoryLayout.Area a : areas) if (a.meets(l.getBlockX(), l.getBlockZ(), l.getBlockX(), l.getBlockZ())) in = a;
+        if (in == null) {
+            p.sendMessage("No added area here. A campus's original square cannot be removed.");
+            return;
+        }
+        List<TerritoryLayout.Area> now = new ArrayList<>(areas);
+        now.remove(now.lastIndexOf(in));
+        if (!keep(p, now)) return;
+        shown.remove(p.getUniqueId());
+        plugin.audit(p, "removed land from " + in.campus() + ": " + describe(in));
+        p.sendMessage("Removed from " + in.campus() + ": " + describe(in) + ". The blocks are untouched.");
+    }
+
+    private boolean keep(CommandSender sender, List<TerritoryLayout.Area> now) {
+        YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
+        y.set("areas", now.isEmpty() ? null : now.stream().map(TerritoryLayout.Area::toString).toList());
+        if (!save(y)) {
+            sender.sendMessage("Could not save territories.yml.");
+            return false;
+        }
+        areas = List.copyOf(now);
+        computeTerrain();
+        return true;
+    }
+
+    /** The area being chosen, or just added, drawn for that operator only. */
+    private void outlines() {
+        corners.forEach((id, c) -> {
+            Player p = Bukkit.getPlayer(id);
+            if (p == null) return;
+            outline(p, TerritoryLayout.Area.of(c.campus(), c.x(), c.z(), p.getLocation().getBlockX(), p.getLocation().getBlockZ()));
+        });
+        shown.values().removeIf(s -> s.until() < Bukkit.getCurrentTick());
+        shown.forEach((id, s) -> {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null) outline(p, s.area());
+        });
+    }
+
+    private static final int OUTLINE = 40;
+
+    private void outline(Player p, TerritoryLayout.Area a) {
+        if (!p.getWorld().getName().equals(world())) return;
+        Campus c = plugin.campus(a.campus());
+        var dust = new org.bukkit.Particle.DustOptions(org.bukkit.Color.fromRGB(c == null ? 0xffffff : c.color().value()), 2f);
+        int px = p.getLocation().getBlockX(), pz = p.getLocation().getBlockZ();
+        double y = p.getLocation().getY() + 0.5;
+        for (int x = Math.max(a.minX(), px - OUTLINE); x <= Math.min(a.maxX() + 1, px + OUTLINE); x++) {
+            for (int z : new int[] {a.minZ(), a.maxZ() + 1}) if (Math.abs(z - pz) <= OUTLINE) p.spawnParticle(org.bukkit.Particle.DUST, x, y, z, 1, 0, 0, 0, 0, dust);
+        }
+        for (int z = Math.max(a.minZ(), pz - OUTLINE); z <= Math.min(a.maxZ() + 1, pz + OUTLINE); z++) {
+            for (int x : new int[] {a.minX(), a.maxX() + 1}) if (Math.abs(x - px) <= OUTLINE) p.spawnParticle(org.bukkit.Particle.DUST, x, y, z, 1, 0, 0, 0, 0, dust);
         }
     }
 
@@ -276,11 +431,13 @@ final class Territories implements Listener, CommandExecutor {
                     y.set("centers." + e.getKey() + ".z", e.getValue()[1]);
                 }
                 y.set("seed", seed);
+                y.set("areas", null); // they went with the old places
                 if (!save(y)) {
                     sender.sendMessage("Could not save territories.yml.");
                     return;
                 }
                 centers = Map.copyOf(placed);
+                areas = List.of();
                 computeTerrain();
                 plugin.audit(sender, "generated campus territories (seed " + seed + ")");
                 sender.sendMessage("Done: /campus territories list shows them. Run /campus mark all to put each "
@@ -354,6 +511,8 @@ final class Territories implements Listener, CommandExecutor {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         lastOwner.remove(event.getPlayer().getUniqueId());
+        corners.remove(event.getPlayer().getUniqueId());
+        shown.remove(event.getPlayer().getUniqueId());
         UUID id = event.getPlayer().getUniqueId();
         drawn.remove(id);
         Set<Long> s = seen.remove(id);
@@ -438,6 +597,12 @@ final class Territories implements Listener, CommandExecutor {
             minZ = Math.min(minZ, c[1] - half);
             maxZ = Math.max(maxZ, c[1] + half);
         }
+        for (TerritoryLayout.Area a : areas) {
+            minX = Math.min(minX, a.minX());
+            maxX = Math.max(maxX, a.maxX());
+            minZ = Math.min(minZ, a.minZ());
+            maxZ = Math.max(maxZ, a.maxZ());
+        }
         double span = Math.max(maxX - minX, maxZ - minZ) * 1.08 + 1;
         double cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
         return new double[] {cx - span / 2, cz - span / 2, span / 128};
@@ -463,7 +628,7 @@ final class Territories implements Listener, CommandExecutor {
                     for (int pz = 0; pz < 128; pz++) {
                         int x = (int) (b[0] + (px + 0.5) * b[2]);
                         int z = (int) (b[1] + (pz + 0.5) * b[2]);
-                        String owner = TerritoryLayout.owner(centers, rules, x, z);
+                        String owner = ownerIn(x, z, b[2]);
                         boolean visible = all || discovered(known, x, z);
                         Color col = visible ? t[px][pz] : FOG;
                         if (owner != null && !visible) {
@@ -501,12 +666,20 @@ final class Territories implements Listener, CommandExecutor {
             canvas.setCursors(cursors);
         }
 
+        /** The owner of one pixel: added land shows even if it is smaller than that. */
+        private String ownerIn(int x, int z, double step) {
+            String o = TerritoryLayout.owner(centers, rules, x, z);
+            int s = (int) (step / 2);
+            if (o == null) for (TerritoryLayout.Area a : areas) if (a.meets(x - s, z - s, x + s, z + s)) return a.campus();
+            return o;
+        }
+
         private boolean isEdge(int x, int z, String owner, double step) {
             int s = (int) Math.ceil(step);
-            return !owner.equals(TerritoryLayout.owner(centers, rules, x + s, z))
-                    || !owner.equals(TerritoryLayout.owner(centers, rules, x - s, z))
-                    || !owner.equals(TerritoryLayout.owner(centers, rules, x, z + s))
-                    || !owner.equals(TerritoryLayout.owner(centers, rules, x, z - s));
+            return !owner.equals(ownerIn(x + s, z, step))
+                    || !owner.equals(ownerIn(x - s, z, step))
+                    || !owner.equals(ownerIn(x, z + s, step))
+                    || !owner.equals(ownerIn(x, z - s, step));
         }
 
         /** Block x/z to cursor coordinates (-128..127). */

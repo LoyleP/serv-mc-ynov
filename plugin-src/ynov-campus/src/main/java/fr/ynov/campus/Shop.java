@@ -854,7 +854,8 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
         d.setBillboard(org.bukkit.entity.Display.Billboard.FIXED);
         d.setAlignment(org.bukkit.entity.TextDisplay.TextAlignment.CENTER);
         d.setBackgroundColor(org.bukkit.Color.fromARGB(200, 10, 10, 20));
-        d.setShadowed(true);
+        d.setShadowed(false); // each letter is drawn twice with it, in every picture, and there are hundreds
+        d.setViewRange(0.6f);
         d.setLineWidth(320);
         float k = scaleOf(d);
         d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(),

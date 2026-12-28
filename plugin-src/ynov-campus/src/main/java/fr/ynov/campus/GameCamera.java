@@ -65,7 +65,7 @@ final class GameCamera implements Listener {
 
     private static final MiniMessage MM = MiniMessage.miniMessage();
     private static final String PREFIX = "<gold>Direct <dark_gray>» <gray>";
-    private static final List<String> GAMES = List.of("arene", "blackjack", "roulette", "echecs");
+    private static final List<String> GAMES = List.of("miam", "blackjack", "roulette", "echecs", "billard");
     private static final String GIANT = "grand"; // the screen that shows every game in turn
     private static final int TURN = 20 * 20;    // ticks on each game
     private static final Set<String> CHAT = Set.of("msg", "tell", "w", "r", "cc", "campuschat", "report", "signaler");
@@ -126,7 +126,6 @@ final class GameCamera implements Listener {
     private final GameFeed feed;
     private String turn = GAMES.getFirst(); // the game on the giant screen
     private int turnEnds;
-    private double shotX; // the arena is filmed from fixed points, so that only what moves changes in the picture
 
     GameCamera(YnovCampusPlugin plugin) {
         this.plugin = plugin;
@@ -147,17 +146,19 @@ final class GameCamera implements Listener {
 
     private static String title(String game) {
         return switch (game) {
-            case "arene" -> "Arène";
+            case "miam" -> "Miam";
             case "blackjack" -> "Blackjack";
             case "echecs" -> "Échecs";
+            case "billard" -> "Billard";
             default -> "Roulette";
         };
     }
 
     private List<View> views(String game) {
         return switch (game) {
-            case "arene" -> plugin.arena() == null ? List.of() : plugin.arena().views();
+            case "miam" -> plugin.snacks() == null ? List.of() : plugin.snacks().views();
             case "blackjack" -> plugin.blackjack() == null ? List.of() : plugin.blackjack().views();
+            case "billard" -> plugin.pool() == null ? List.of() : plugin.pool().views();
             case "echecs" -> plugin.chess() == null ? List.of() : plugin.chess().views();
             default -> plugin.roulette() == null ? List.of() : plugin.roulette().views();
         };
@@ -212,10 +213,10 @@ final class GameCamera implements Listener {
             botsUntil = on ? Bukkit.getCurrentTick() + BOT_TICKS : 0;
             bots();
             p.sendMessage(mm(!on ? PREFIX + "Test arrêté. Des bots restent dans les jeux sans joueur tant que quelqu'un regarde un écran."
-                    : PREFIX + "Des bots jouent pendant 5 minutes. Regarder : " + link("blackjack") + " " + link("roulette") + " " + link("echecs") + " " + link("arene")
+                    : PREFIX + "Des bots jouent pendant 5 minutes. Regarder : " + link("blackjack") + " " + link("roulette") + " " + link("echecs") + " " + link("miam") + " " + link("billard")
                     + "<newline><gray>Pour arrêter avant : <white>/campus camera test stop"));
         } else {
-            p.sendMessage("Utilise : /campus camera <arene|blackjack|roulette|echecs|grand> en regardant un mur, /campus camera retirer, /campus camera test [stop], ou /campus camera stats.");
+            p.sendMessage("Utilise : /campus camera <miam|blackjack|roulette|echecs|billard|grand> en regardant un mur, /campus camera retirer, /campus camera test [stop], ou /campus camera stats.");
         }
     }
 
@@ -240,11 +241,14 @@ final class GameCamera implements Listener {
             boolean on = now < botsUntil || now < wanted.getOrDefault(game, 0) && load < (in ? 42 : 32) && views(game).stream().allMatch(View::bots);
             if (!on && !in) continue;
             switch (game) {
-                case "arene" -> {
-                    if (plugin.arena() != null) plugin.arena().bots(on);
+                case "miam" -> {
+                    if (plugin.snacks() != null) plugin.snacks().bots(on);
                 }
                 case "blackjack" -> {
                     if (plugin.blackjack() != null) plugin.blackjack().bots(on);
+                }
+                case "billard" -> {
+                    if (plugin.pool() != null) plugin.pool().bots(on);
                 }
                 case "echecs" -> {
                     if (plugin.chess() != null) plugin.chess().bots(on);
@@ -256,6 +260,11 @@ final class GameCamera implements Listener {
             if (on) botsIn.add(game);
             else botsIn.remove(game);
         }
+    }
+
+    /** False for the bots that play when nobody does. */
+    static boolean real(Player p) {
+        return Bukkit.getPlayer(p.getUniqueId()) != null;
     }
 
     /** Someone who is not there: does nothing, answers no to everything and looks at "eye"'s direction. */
@@ -543,11 +552,7 @@ final class GameCamera implements Listener {
             eye.setPitch(31);
             return new GameFeed.Shot(v.game(), eye, 33, 10, title);
         }
-        if (game.equals("echecs")) return new GameFeed.Shot(v.game(), eye, 50, 10, title);
-        if (Math.abs(eye.getX() - shotX) > 7) shotX = eye.getX();
-        eye.setX(shotX);
-        eye.subtract(0, 6, 5);
-        return new GameFeed.Shot(v.game(), eye, 68, 16, title);
+        return new GameFeed.Shot(v.game(), eye, game.equals("miam") ? 55 : 50, 10, title);
     }
 
     // ---------------------------------------------------------------- screens
@@ -698,11 +703,12 @@ final class GameCamera implements Listener {
     private void load() {
         for (Map<?, ?> m : YamlConfiguration.loadConfiguration(file).getMapList("screens")) {
             World w = Bukkit.getWorld(String.valueOf(m.get("world")));
-            if (w == null || !GAMES.contains(String.valueOf(m.get("game"))) && !GIANT.equals(m.get("game"))) {
+            String game = "arene".equals(m.get("game")) ? "miam" : String.valueOf(m.get("game")); // the game that was there before
+            if (w == null || !GAMES.contains(game) && !game.equals(GIANT)) {
                 plugin.getLogger().warning("camera screen skipped: " + m);
                 continue;
             }
-            screens.add(new Screen(String.valueOf(m.get("game")), new Location(w, number(m, "x"), number(m, "y"), number(m, "z"), (float) number(m, "yaw"), 0)));
+            screens.add(new Screen(game, new Location(w, number(m, "x"), number(m, "y"), number(m, "z"), (float) number(m, "yaw"), 0)));
         }
     }
 

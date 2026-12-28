@@ -31,7 +31,8 @@ import org.bukkit.scheduler.BukkitTask;
  */
 final class Travel implements Listener, CommandExecutor, org.bukkit.command.TabCompleter {
 
-    private record Pending(BukkitTask task, Location start, boolean cooled) {}
+    /** {@code undo}: gives the cooldown back when the teleport does not happen. */
+    private record Pending(BukkitTask task, Location start, Runnable undo) {}
 
     private final YnovCampusPlugin plugin;
     private final RateLimiter cooldown;
@@ -110,49 +111,61 @@ final class Travel implements Listener, CommandExecutor, org.bukkit.command.TabC
      */
     void go(Player player, String place, Supplier<CompletableFuture<Location>> where, boolean useCooldown,
             String arrivedKey) {
+        go(player, place, where, useCooldown, arrivedKey, () -> { });
+    }
+
+    void go(Player player, String place, Supplier<CompletableFuture<Location>> where, boolean useCooldown,
+            String arrivedKey, Runnable failed) {
         UUID id = player.getUniqueId();
         if (pending.containsKey(id)) {
+            failed.run();
             player.sendMessage(plugin.msg("travel-already"));
             return;
         }
         Long pvp = lastPvp.get(id);
         if (pvp != null && System.currentTimeMillis() - pvp < combatMs && !player.hasPermission(Moderation.MOD)) {
+            failed.run();
             player.sendMessage(plugin.msg("travel-in-combat"));
             return;
         }
         boolean cooled = useCooldown && !player.hasPermission(Moderation.MOD);
         long wait = cooled ? cooldown.tryAcquire(id) : 0;
         if (wait > 0) {
+            failed.run();
             player.sendMessage(plugin.msg("travel-cooldown", "time", Durations.human(wait)));
             return;
         }
+        Runnable undo = () -> {
+            if (cooled) cooldown.undo(id);
+            failed.run();
+        };
         player.sendMessage(plugin.msg("travel-warmup", "campus", place, "seconds", String.valueOf(warmupTicks / 20)));
         BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, () -> {
             pending.remove(id);
             if (!player.isOnline() || player.isDead()) {
-                if (cooled) cooldown.undo(id);
+                undo.run();
                 return;
             }
             where.get().thenAccept(loc -> {
                 if (loc == null) {
-                    if (cooled) cooldown.undo(id);
+                    undo.run();
                     plugin.sync(() -> player.sendMessage(plugin.msg("error")));
                     return;
                 }
                 plugin.sync(() -> OpCape.off(player).teleportAsync(loc).thenAccept(ok -> plugin.sync(() -> {
                     if (ok) player.sendMessage(plugin.msg(arrivedKey, "campus", place, "place", place));
-                    else if (cooled) cooldown.undo(id);
+                    else undo.run();
                 })));
             });
         }, warmupTicks);
-        pending.put(id, new Pending(task, player.getLocation(), cooled));
+        pending.put(id, new Pending(task, player.getLocation(), undo));
     }
 
     private void cancel(Player player, String reason) {
         Pending p = pending.remove(player.getUniqueId());
         if (p == null) return;
         p.task().cancel();
-        if (p.cooled()) cooldown.undo(player.getUniqueId());
+        p.undo().run();
         player.sendMessage(plugin.msg(reason));
     }
 
@@ -197,7 +210,7 @@ final class Travel implements Listener, CommandExecutor, org.bukkit.command.TabC
         Pending p = pending.remove(event.getPlayer().getUniqueId());
         if (p != null) {
             p.task().cancel();
-            if (p.cooled()) cooldown.undo(event.getPlayer().getUniqueId());
+            p.undo().run();
         }
         // lastPvp is kept: leaving and rejoining must not clear the combat tag.
     }

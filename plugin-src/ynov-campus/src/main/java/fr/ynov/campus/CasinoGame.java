@@ -28,7 +28,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
- * What the roulette, the blackjack and the chess share, so that they look alike: a world of their own, the same room, the same low
+ * What the roulette, the blackjack, the chess and the snacks share, so that they look alike: a world of their own, the same room, the same low
  * table with its cloth, cells and buttons. The furniture is made of displays that exist only while someone is there.
  */
 abstract class CasinoGame {
@@ -138,6 +138,27 @@ abstract class CasinoGame {
                     else if (z < 0 && y <= 4) m = Material.BARRIER; // the players stay on their side of the table
                     else if (y == 5 && lit && z % 2 == 0) m = Material.LIGHT;
                     set(x, FLOOR + y, z, m);
+                }
+            }
+        }
+    }
+
+    /** A higher room for the games seen from above (chess, snacks), with a step for a player on each side of the table. */
+    void hall(Room r) {
+        for (int x = -6; x <= 6; x++) {
+            boolean side = Math.abs(x) == 6, lit = Math.floorMod(x, 3) == 0;
+            for (int z = -6; z <= 6; z++) {
+                boolean end = Math.abs(z) == 6, step = Math.abs(z) > 3 && !end && !side, lamp = !side && !end && lit && z % 2 == 0;
+                set(r.cx + x, FLOOR, z, side || end ? Material.DARK_OAK_PLANKS : Material.SPRUCE_PLANKS);
+                set(r.cx + x, FLOOR + 9, z, lamp ? Material.SHROOMLIGHT : Material.DARK_OAK_PLANKS);
+                for (int y = 1; y <= 8; y++) {
+                    Material m = Material.AIR;
+                    if (side || end) m = y == 8 ? Material.STRIPPED_DARK_OAK_LOG : end && !side && y > 3 ? Material.BLACK_WOOL : Material.DARK_OAK_PLANKS;
+                    else if (step && y <= 2) m = y == 2 ? Material.RED_WOOL : Material.DARK_OAK_PLANKS;
+                    else if (Math.abs(z) == 3 && y == 2) m = Material.BARRIER; // the players stand over the edge of the table
+                    else if (Math.abs(z) == 2 && y >= 3 && y <= 7) m = Material.BARRIER; // and go no further
+                    else if (y == 8 && lamp) m = Material.LIGHT;
+                    set(r.cx + x, FLOOR + y, z, m);
                 }
             }
         }

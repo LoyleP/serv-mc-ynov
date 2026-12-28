@@ -84,23 +84,38 @@ final class ViewPortals implements Listener {
     /** The picture is right for eyes this far from where it was computed; the frame hides what sticks out. */
     private static final double SLACK = 0.7;
     private static final double KEEP = 1.7;
+    /** How much more the eye may move before the picture of a portal behind the player is worked out again, and what counts as close to one. */
+    private static final double UNSEEN = 2.5;
+    private static final double CLOSE = 12;
     private static final int COPY_TICKS = 5;
     private static final int COPY_PARTS = 8;
     private static final int COPY_CLOSE = 2;
     private static final int KEPT_TICKS = 6000;
+    /** How far under a campus's own arrival point the ground may be, in blocks. */
+    private static final int DEEP = 40;
+    /** How long the map takes to be sent again after a crossing. */
+    private static final int SETTLED_TICKS = 300;
     /** On arrival: the chunks that come with the player, those that follow tick by tick, and how many are made ready per tick. */
     private static final int FIRST_CHUNKS = 5;
     private static final int CHUNKS_PER_TICK = 24;
     private static final int READY_PER_TICK = 6;
-    private static final int CELLS_PER_TICK = 2500;
+    /** Walking up to a portal: from how far on what will be seen is drawn while it is still hidden, how much of it at once, and how often it is worked out anew. */
+    private static final double AHEAD_FROM = 34;
+    private static final int AHEAD_COST = 12000;
+    private static final int AHEAD_QUEUE = 4000;
+    private static final int WAY_TICKS = 100;
+    /** From where the campus is looked at to know what will be seen on the way in. */
+    private static final double[] STEPS = {24, 14, 8, 4.5, 2.5, 1.3, 0.55};
+    /** What belongs to the frame of an opening, in blocks around it. */
+    private static final int FRAME = 5;
+    private static final long WARM_NANOS = 8_000_000_000L;
+    private static final int CELLS_PER_TICK = 4000;
     private static final int LIGHT_COST = 200;
     /** How far before a portal the blocks for the crossing are hung, how many entities are made per tick, how often they are renewed, and how long they stay afterwards. */
     private static final double HANG_FROM = 12;
     private static final int BUILD_PER_TICK = 80;
     private static final int HANG_PER_TICK = 80;
     private static final int DRAWN_TICKS = 3;
-    private static final double AHEAD_FROM = 10;
-    private static final double AHEAD = 0.35;
     private static final int SCENE_TICKS = 40;
     private static final int CLOSE_TICKS = 10;
     private static final int FAR_TICKS = 28;
@@ -162,10 +177,19 @@ final class ViewPortals implements Listener {
             return Math.sqrt(du * du + dy * dy + dn * dn);
         }
 
+        /** Whether this eye has the opening in view, or could have it there in a moment. */
+        boolean faced(Location eye) {
+            double dx = midX2() / 2.0 - eye.getX();
+            double dz = midZ2() / 2.0 - eye.getZ();
+            double far = Math.sqrt(dx * dx + dz * dz);
+            double yaw = Math.toRadians(eye.getYaw());
+            return far < CLOSE || Math.abs(eye.getPitch()) > 50 || (-Math.sin(yaw) * dx + Math.cos(yaw) * dz) / far > 0.15;
+        }
+
         /** The eye can move this much before the picture has to be worked out again: little when it grazes the wall. */
         double slack(double x, double z) {
             double off = Math.abs(across(x, z) - plane - 0.5);
-            double most = SLACK * Math.clamp(off / 16, 1, 4); // from afar, a step changes little
+            double most = SLACK * Math.clamp(off / 6, 1, 7); // what sticks out more from afar is behind the thick walls of the portals
             return beside(x, z) < 0.3 ? most : Math.min(most, off * 0.15);
         }
     }
@@ -188,6 +212,11 @@ final class ViewPortals implements Listener {
         /** What is hung for a crossing, for each portal and way through it. */
         final Map<Way, Scene> scenes = new HashMap<>();
         boolean painting;
+        /** What will be seen on each way in. */
+        final Map<Way, Path> paths = new HashMap<>();
+        boolean walking;
+        /** Where each portal of the spawn comes out here. */
+        final Map<Door, Move> moves = new HashMap<>();
     }
 
     private record Way(Door door, int side) {
@@ -373,11 +402,37 @@ final class ViewPortals implements Listener {
         }
     }
 
+    /** Blocks by their place, in cubes of 16. */
+    private static final class Cells {
+        final Long2ObjectOpenHashMap<Cube> cubes = new Long2ObjectOpenHashMap<>();
+
+        boolean isEmpty() {
+            return cubes.isEmpty();
+        }
+
+        BlockState get(int x, int y, int z) {
+            Cube c = cubes.get(SectionPos.asLong(x >> 4, y >> 4, z >> 4));
+            return c == null ? null : c.cells[(y & 15) << 8 | (z & 15) << 4 | x & 15];
+        }
+
+        void remove(int x, int y, int z) {
+            Cube c = cubes.get(SectionPos.asLong(x >> 4, y >> 4, z >> 4));
+            if (c != null) c.cells[(y & 15) << 8 | (z & 15) << 4 | x & 15] = null;
+        }
+    }
+
+    private static final class Cube {
+        final BlockState[] cells = new BlockState[4096];
+        /** The portal it was last seen through. */
+        Door owner;
+    }
+
     private static final class Viewer {
-        /** What the player's game shows differently from the world. */
-        Long2ObjectOpenHashMap<BlockState> shown = new Long2ObjectOpenHashMap<>();
-        /** The world's own block under each of these when it was sent: if it changes, the game shows the new one. */
-        Long2ObjectOpenHashMap<BlockState> under = new Long2ObjectOpenHashMap<>();
+        /** What the player's game shows of the campus. */
+        Cells shown = new Cells();
+        /** The world under it when it was sent: where that changes, the game shows the new block. And the openings then. */
+        Area here;
+        List<Gate> seen = List.of();
         /** The light sent for each 16-block cube: the sky's, then the lamps'. */
         Map<Long, byte[][]> lit = new HashMap<>();
         /** The chunks given the climate of the campus, and whether it differs from theirs. */
@@ -398,10 +453,20 @@ final class ViewPortals implements Listener {
         Map<Door, Location> eyes = Map.of();
         boolean busy;
         int epoch;
+        /** There is more to draw ahead. */
+        boolean more;
+        /** The cubes drawn ahead entirely, and for which way in and which state of both sides. */
+        Set<Long> ahead = Set.of();
+        Path path;
+        Area aheadHere;
+        Area aheadThere;
+        /** Just crossed: the map is still on its way. */
+        boolean settling;
+        int crossedAt;
     }
 
-    private record Result(Long2ObjectOpenHashMap<BlockState> shown, Long2ObjectOpenHashMap<BlockState> under, Map<Long, byte[][]> lit,
-            Map<Long, Boolean> tinted, List<Packet<? super ClientGamePacketListener>> packets, int cells) {
+    private record Result(Cells shown, Map<Long, byte[][]> lit,
+            Map<Long, Boolean> tinted, List<Packet<? super ClientGamePacketListener>> packets, int cells, Set<Long> ahead, boolean more) {
     }
 
     private final YnovCampusPlugin plugin;
@@ -411,6 +476,7 @@ final class ViewPortals implements Listener {
     private boolean comparing;
     private int part;
     private final Map<String, Place> places = new HashMap<>();
+    private final Map<UUID, Shift> shifts = new HashMap<>();
     private final Set<String> asking = new HashSet<>();
     private final Map<UUID, Viewer> viewers = new HashMap<>();
     /** What is hidden from each player because it stands behind an opening. */
@@ -436,6 +502,7 @@ final class ViewPortals implements Listener {
         Bukkit.getScheduler().runTaskTimer(plugin, this::build, 20L, 1L);
         Bukkit.getScheduler().runTaskTimer(plugin, this::refresh, 20L, 1L);
         Bukkit.getScheduler().runTaskTimer(plugin, this::ready, 20L, 1L);
+        Bukkit.getScheduler().runTaskLater(plugin, this::warm, 40L);
     }
 
     // ---------------------------------------------------------------- the portals and the campuses
@@ -443,7 +510,11 @@ final class ViewPortals implements Listener {
     /** The nether portals around the spawn: built, moved or broken ones are noticed within seconds. */
     private void find() {
         Location c = plugin.lobbyLocation();
-        if (c == null || Bukkit.getOnlinePlayers().isEmpty()) return;
+        if (c != null && !Bukkit.getOnlinePlayers().isEmpty()) search();
+    }
+
+    private void search() {
+        Location c = plugin.lobbyLocation();
         int r = plugin.getConfig().getInt("spawn-portal-radius", 100);
         ServerLevel level = ((CraftWorld) c.getWorld()).getHandle();
         List<Door> now = new ArrayList<>();
@@ -470,6 +541,10 @@ final class ViewPortals implements Listener {
         boolean same = now.size() == doors.size() && doors.containsAll(now);
         doors = now;
         if (!same) here = null;
+        if (!same) for (Place e : places.values()) {
+            e.moves.keySet().retainAll(now);
+            e.paths.keySet().removeIf(w -> !now.contains(w.door));
+        }
     }
 
     /** The whole portal this block belongs to. */
@@ -550,6 +625,8 @@ final class ViewPortals implements Listener {
             if (now - e.usedAt > KEPT_TICKS) {
                 release(e);
                 e.area = null;
+                e.moves.clear();
+                e.paths.clear();
             } else if (now - e.nearAt > 200) {
                 release(e); // the copy is enough from afar
             } else if (!e.tickets.isEmpty() && !e.loading && !e.comparing) {
@@ -649,76 +726,276 @@ final class ViewPortals implements Listener {
         return p;
     }
 
+    /** Paper hides the ores of a chunk (anti-xray) on another thread, in well under a millisecond: a chunk is not used before. */
+    private static ClientboundLevelChunkWithLightPacket hidden(ClientboundLevelChunkWithLightPacket c) {
+        long end = System.nanoTime() + 50_000_000L;
+        while (!c.isReady() && System.nanoTime() < end) Thread.onSpinWait();
+        return c;
+    }
+
     // ---------------------------------------------------------------- looking
 
     private void look() {
         if (doors.isEmpty() && viewers.isEmpty()) return;
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            Location eye = p.getEyeLocation();
-            List<Gate> gates = new ArrayList<>();
-            Place to = null;
-            for (Door a : doors) {
-                double distance = a.world == p.getWorld() ? a.distance(eye.getX(), eye.getY(), eye.getZ()) : RANGE + 1;
-                if (distance > RANGE || a.slack(eye.getX(), eye.getZ()) < 0.08) continue; // along the wall, nothing shows
-                if (to == null && (to = place(p)) == null || to.world != a.world) break;
-                use(to, distance);
-                if (here == null) here = spawn();
-                if (to.area == null) break;
-                gates.add(new Gate(a, to, Move.of(a, to.spot), here, to.area));
+        for (Player p : Bukkit.getOnlinePlayers()) watch(p);
+    }
+
+    private void watch(Player p) {
+        Location eye = p.getEyeLocation();
+        List<Gate> gates = new ArrayList<>();
+        Viewer v = viewers.get(p.getUniqueId());
+        if (v != null && v.settling && Bukkit.getCurrentTick() - v.crossedAt >= SETTLED_TICKS) {
+            shifts.get(p.getUniqueId()).settled();
+            v.settling = false;
+        }
+        if (tooFar(p, eye)) return;
+        Place to = null;
+        for (Door a : doors) {
+            double distance = a.world == p.getWorld() ? a.distance(eye.getX(), eye.getY(), eye.getZ()) : RANGE + 1;
+            if (distance > RANGE || a.slack(eye.getX(), eye.getZ()) < 0.08) continue; // along the wall, nothing shows
+            if (to == null && (to = place(p)) == null || to.world != a.world) break;
+            use(to, distance);
+            if (here == null) here = spawn();
+            if (to.area == null) break;
+            gates.add(new Gate(a, to, move(a, to), here, to.area));
+        }
+        gates.sort(java.util.Comparator.comparingDouble(g -> g.from.distance(eye.getX(), eye.getY(), eye.getZ())));
+        if (gates.isEmpty()) {
+            if (v != null && !v.busy && !v.shown.isEmpty()) clear(p, v);
+            return;
+        }
+        if (v == null) viewers.put(p.getUniqueId(), v = new Viewer());
+        // well before a crossing: every step the game tells of has to go through it
+        if (seamless()) shifts.computeIfAbsent(p.getUniqueId(), k -> Shift.install(((CraftPlayer) p).getHandle(), plugin.getLogger()));
+        if (v.busy) return;
+        arrivedChunks(p, v, gates);
+        // each opening is worked out again only when the eye has moved enough for that one
+        boolean same = v.eye != null && v.eye.getWorld() == eye.getWorld() && gates.size() == v.gates.size();
+        Map<Door, Location> eyes = new HashMap<>();
+        for (int i = 0; i < gates.size(); i++) {
+            Gate g = gates.get(i);
+            Location at = v.eye == null ? null : v.eyes.get(g.from);
+            double still = at == null || at.getWorld() != eye.getWorld() ? 0 : Math.min(g.from.slack(at.getX(), at.getZ()), g.from.slack(eye.getX(), eye.getZ()));
+            if (!g.from.faced(eye)) still *= UNSEEN; // nobody looks that way: their game is spared most of the redrawing
+            if (still == 0 || at.distanceSquared(eye) >= still * still * 0.4) {
+                at = eye;
+                same = false;
             }
-            gates.sort(java.util.Comparator.comparingDouble(g -> g.from.distance(eye.getX(), eye.getY(), eye.getZ())));
-            Viewer v = viewers.get(p.getUniqueId());
-            if (gates.isEmpty()) {
-                if (v != null && !v.busy && !v.shown.isEmpty()) clear(p, v);
-                continue;
+            eyes.put(g.from, at);
+            same = same && g.from == v.gates.get(i).from && g.here == v.gates.get(i).here && g.there == v.gates.get(i).there;
+        }
+        if (!seamless()) prepare(p, v, eye, gates.getFirst());
+        Gate near = gates.getFirst();
+        Path path = near.from.distance(eye.getX(), eye.getY(), eye.getZ()) <= NEAR ? path(near, near.from.across(eye.getX(), eye.getZ()) < near.from.plane + 0.5 ? 1 : -1) : null;
+        if (path != v.path || v.aheadHere != near.here || v.aheadThere != near.there) {
+            v.path = path;
+            v.aheadHere = near.here;
+            v.aheadThere = near.there;
+            v.ahead = Set.of();
+            same = false;
+        }
+        Path now = path != null && near.from.distance(eye.getX(), eye.getY(), eye.getZ()) <= AHEAD_FROM ? path : null;
+        if (same && !(v.more && v.queued < AHEAD_QUEUE)) return;
+        v.busy = true;
+        v.eye = eye;
+        v.eyes = eyes;
+        v.gates = gates;
+        int epoch = v.epoch;
+        Viewer w = v;
+        int minLight = ((CraftWorld) p.getWorld()).getHandle().getLightEngine().getMinLightSection();
+        worker.execute(() -> {
+            Result r = null;
+            try {
+                r = see(eye.getX(), eye.getY(), eye.getZ(), gates, eyes, w, now, minLight);
+            } catch (RuntimeException e) {
+                plugin.getLogger().log(java.util.logging.Level.WARNING, "view portal", e);
             }
-            if (v == null) viewers.put(p.getUniqueId(), v = new Viewer());
-            if (v.busy) continue;
-            arrivedChunks(p, v, gates);
-            // each opening is worked out again only when the eye has moved enough for that one
-            boolean same = v.eye != null && v.eye.getWorld() == eye.getWorld() && gates.size() == v.gates.size();
-            Map<Door, Location> eyes = new HashMap<>();
-            for (int i = 0; i < gates.size(); i++) {
-                Gate g = gates.get(i);
-                Location at = v.eye == null ? null : v.eyes.get(g.from);
-                double still = at == null || at.getWorld() != eye.getWorld() ? 0 : Math.min(g.from.slack(at.getX(), at.getZ()), g.from.slack(eye.getX(), eye.getZ()));
-                if (still == 0 || at.distanceSquared(eye) >= still * still * 0.4) {
-                    at = eye;
-                    same = false;
-                }
-                eyes.put(g.from, at);
-                same = same && g.from == v.gates.get(i).from && g.here == v.gates.get(i).here && g.there == v.gates.get(i).there;
-            }
-            prepare(p, v, eye, gates.getFirst());
-            if (same) continue;
-            v.busy = true;
-            v.eye = eye;
-            v.eyes = eyes;
-            v.gates = gates;
-            int epoch = v.epoch;
-            Viewer w = v;
-            int minLight = ((CraftWorld) p.getWorld()).getHandle().getLightEngine().getMinLightSection();
-            worker.execute(() -> {
-                Result r = null;
+            Result done = r;
+            if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> {
+                w.busy = false;
+                if (done == null || w.epoch != epoch || !p.isOnline()) return;
+                w.shown = done.shown;
+                w.here = gates.getFirst().here;
+                w.seen = gates;
+                w.lit = done.lit;
+                w.tinted = done.tinted;
+                w.more = done.more;
+                w.ahead = done.ahead;
+                w.queue.addAll(done.packets);
+                w.queued += done.cells;
+            });
+        });
+    }
+
+    /** What will be seen on the way in through this portal, or null as long as it is not known. */
+    private Path path(Gate g, int side) {
+        Way way = new Way(g.from, side);
+        Place to = g.to;
+        int now = Bukkit.getCurrentTick();
+        Path known = to.paths.get(way);
+        boolean fits = known != null && known.move.equals(g.move);
+        if (!to.walking && !(fits && (known.of == g.there || now - known.since < WAY_TICKS))) {
+            to.walking = true;
+            painter.execute(() -> {
+                Path made = null;
                 try {
-                    r = see(eye.getX(), eye.getY(), eye.getZ(), gates, eyes, w, minLight);
+                    made = new Path(g, side, now);
                 } catch (RuntimeException e) {
-                    plugin.getLogger().log(java.util.logging.Level.WARNING, "view portal", e);
+                    plugin.getLogger().log(java.util.logging.Level.WARNING, "view portal, way in", e);
                 }
-                Result done = r;
+                Path p = made;
                 if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> {
-                    w.busy = false;
-                    if (done == null || w.epoch != epoch || !p.isOnline()) return;
-                    w.shown = done.shown;
-                    w.under = done.under;
-                    w.lit = done.lit;
-                    w.tinted = done.tinted;
-                    w.queue.addAll(done.packets);
-                    w.queued += done.cells;
+                    to.walking = false;
+                    if (p != null) to.paths.put(way, p);
                 });
             });
         }
+        return fits ? known : null;
     }
+
+    /** At the start, with nobody on yet: walks up to the portals a few times, or the first players would wait seconds for every picture. */
+    private void warm() {
+        Location c = plugin.lobbyLocation();
+        if (c == null || !Bukkit.getOnlinePlayers().isEmpty()) return;
+        int r = plugin.getConfig().getInt("spawn-portal-radius", 100);
+        List<java.util.concurrent.CompletableFuture<?>> all = new ArrayList<>();
+        for (int x = c.getBlockX() - r >> 4; x <= c.getBlockX() + r >> 4; x++) {
+            for (int z = c.getBlockZ() - r >> 4; z <= c.getBlockZ() + r >> 4; z++) all.add(c.getWorld().getChunkAtAsync(x, z));
+        }
+        java.util.concurrent.CompletableFuture.allOf(all.toArray(new java.util.concurrent.CompletableFuture[0])).thenRun(() -> {
+            if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!Bukkit.getOnlinePlayers().isEmpty()) return;
+                search();
+                if (doors.isEmpty()) return;
+                Area a = spawn();
+                Door d = doors.getFirst();
+                Gate g = new Gate(d, null, new Move(c.getBlockX() - (d.midX2() >> 1), c.getBlockY() + 3 - d.y, c.getBlockZ() - (d.midZ2() >> 1)), a, a); // from the middle of the spawn
+                int side = d.across(c.getX(), c.getZ()) < d.plane + 0.5 ? 1 : -1;
+                int minLight = ((CraftWorld) c.getWorld()).getHandle().getLightEngine().getMinLightSection();
+                painter.execute(() -> {
+                    long start = System.nanoTime();
+                    while (System.nanoTime() - start < WARM_NANOS && plugin.isEnabled()) {
+                        Path path = new Path(g, side, 0);
+                        Viewer v = new Viewer();
+                        for (double e = AHEAD_FROM; e > 0.6; e -= 0.6) {
+                            double u = d.u + d.width / 2.0;
+                            double across = side > 0 ? d.plane + 1 - e : d.plane + e;
+                            Location eye = new Location(c.getWorld(), d.alongX ? u : across, d.y + 1.62, d.alongX ? across : u);
+                            Result done = see(eye.getX(), eye.getY(), eye.getZ(), List.of(g), Map.of(d, eye), v, path, minLight);
+                            v.shown = done.shown;
+                            v.here = g.here;
+                            v.seen = List.of(g);
+                            v.lit = done.lit;
+                            v.tinted = done.tinted;
+                            v.ahead = done.ahead;
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    private boolean seamless() {
+        return plugin.getConfig().getBoolean("spawn-portal-seamless", true);
+    }
+
+    /** Where a portal comes out on a campus. */
+    private Move move(Door a, Place to) {
+        if (!seamless()) return Move.of(a, to.spot);
+        return to.moves.computeIfAbsent(a, k -> {
+            Location c = plugin.lobbyLocation();
+            int out = c == null || a.across(c.getX(), c.getZ()) < a.plane + 0.5 ? 1 : -1; // people walk away from the middle of the spawn
+            Move best = null;
+            double least = Double.MAX_VALUE;
+            int x = (int) Math.floor((to.spot.getX() - a.midX2() / 2.0) / 16) * 16;
+            int z = (int) Math.floor((to.spot.getZ() - a.midZ2() / 2.0) / 16) * 16;
+            for (int i = -64; i <= 80; i += 16) {
+                for (int j = -64; j <= 80; j += 16) {
+                    double away = Math.hypot(x + i + a.midX2() / 2.0 - to.spot.getX(), z + j + a.midZ2() / 2.0 - to.spot.getZ());
+                    int[] floor = {0};
+                    double bad = away + ground(a, out, to.area, x + i, z + j, to.spot.getBlockY(), floor);
+                    if (bad >= least) continue;
+                    least = bad;
+                    best = new Move(x + i, floor[0] + 1 - a.y, z + j);
+                }
+            }
+            return best;
+        });
+    }
+
+    /** How bad this place is to come out of a portal: uneven ground, or something in the way. Also its height. */
+    private static double ground(Door a, int out, Area there, int dx, int dz, int about, int[] floor) {
+        List<Integer> all = new ArrayList<>();
+        Map<Integer, Integer> heights = new HashMap<>();
+        for (int n = -3; n <= 8; n++) {
+            for (int u = 0; u < a.width; u++) {
+                int x = (a.alongX ? a.u + u : a.plane + n * out) + dx;
+                int z = (a.alongX ? a.plane + n * out : a.u + u) + dz;
+                int y = about + 6;
+                while (y > about - DEEP && !firm(there, x, y, z)) y--;
+                while (y < about + 6 && firm(there, x, y + 1, z)) y++;
+                if (y <= about - DEEP || !there.state(x, y, z).getFluidState().isEmpty() || !there.state(x, y + 1, z).getFluidState().isEmpty()) y = Integer.MIN_VALUE / 2;
+                heights.put(n * 100 + u, y);
+                if (n >= -1 && n <= 2) all.add(y);
+            }
+        }
+        java.util.Collections.sort(all);
+        floor[0] = Math.max(all.get(all.size() / 2), about - DEEP);
+        double bad = 0;
+        for (int n = -3; n <= 8; n++) {
+            for (int u = 0; u < a.width; u++) {
+                int off = Math.min(20, Math.abs(heights.get(n * 100 + u) - floor[0]));
+                bad += off * (n >= -1 && n <= 1 ? 20 : 3);
+                int x = (a.alongX ? a.u + u : a.plane + n * out) + dx;
+                int z = (a.alongX ? a.plane + n * out : a.u + u) + dz;
+                for (int h = 1; h <= 5; h++) if (full(there, x, floor[0] + h, z)) bad += n >= -1 && n <= 1 ? h <= 2 ? 400 : 30 : 3;
+            }
+        }
+        return bad;
+    }
+
+    /** Ground, and not the top of a tree. */
+    private static boolean firm(Area there, int x, int y, int z) {
+        return full(there, x, y, z) && !there.state(x, y, z).is(net.minecraft.tags.BlockTags.LEAVES) && !there.state(x, y, z).is(net.minecraft.tags.BlockTags.LOGS);
+    }
+
+    private static boolean full(Area there, int x, int y, int z) {
+        return !there.state(x, y, z).getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+    }
+
+    /** Their game counts from elsewhere, and its world would end too close: it is told where it really is, as with any other journey. */
+    private boolean tooFar(Player p, Location eye) {
+        Shift h = shifts.get(p.getUniqueId());
+        if (h == null || h.by() == Shift.By.NONE) return false;
+        double y = eye.getY() - h.by().y();
+        if (y < p.getWorld().getMaxHeight() - 24 && y > p.getWorld().getMinHeight() + 6) return false;
+        rebase(p, h);
+        ServerPlayer s = ((CraftPlayer) p).getHandle();
+        s.connection.internalTeleport(p.getLocation());
+        return true;
+    }
+
+    /** The player's game starts counting as the world does: it forgets the map, and is sent it again. */
+    private void rebase(Player p, Shift h) {
+        ServerPlayer s = ((CraftPlayer) p).getHandle();
+        Viewer v = viewers.get(p.getUniqueId());
+        if (v != null) forget(v);
+        var loader = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel) s.level()).moonrise$getPlayerChunkLoader();
+        s.level().getWaypointManager().removePlayer(s);
+        for (var e : s.level().getChunkSource().chunkMap.entityMap.values()) e.removePlayer(s);
+        loader.removePlayer(s);
+        h.reset();
+        loader.addPlayer(s);
+        around(s);
+    }
+
+    /** What the game was told once, and has a place. */
+    private static void around(ServerPlayer s) {
+        s.level().getWaypointManager().addPlayer(s);
+        s.connection.send(new net.minecraft.network.protocol.game.ClientboundInitializeBorderPacket(s.level().getWorldBorder()));
+        s.connection.send(new net.minecraft.network.protocol.game.ClientboundSetDefaultSpawnPositionPacket(s.level().getRespawnData()));
+    }
+
 
     /** What a packet costs the player's game, in changed blocks. */
     private static int cells(Packet<?> k) {
@@ -731,15 +1008,15 @@ final class ViewPortals implements Listener {
     /** The spawn's own creatures and objects behind an opening would float in the picture of the campus: not shown to who looks through it. */
     private void strangers() {
         if (doors.isEmpty() || viewers.isEmpty() && strangers.isEmpty()) return;
-        List<Entity> all = null;
+        List<Entity> spawn = null;
         for (Player p : Bukkit.getOnlinePlayers()) {
             Viewer v = viewers.get(p.getUniqueId());
             Set<Entity> before = strangers.getOrDefault(p.getUniqueId(), Set.of());
             Set<Entity> now = new HashSet<>();
             if (v != null && !v.gates.isEmpty() && !v.shown.isEmpty() && v.gates.getFirst().from.world == p.getWorld()) {
-                if (all == null) all = aroundDoors();
+                if (spawn == null) spawn = around(doors, RANGE);
                 Location eye = p.getEyeLocation();
-                for (Entity x : all) {
+                for (Entity x : spawn) {
                     if (x.getWorld() != p.getWorld() || !before.contains(x) && !p.canSee(x)) continue;
                     for (Gate g : v.gates) {
                         if (!g.from.hides(eye, x.getBoundingBox())) continue;
@@ -756,13 +1033,13 @@ final class ViewPortals implements Listener {
     }
 
     /** What may stand behind the portals. Players stay visible, with what they wear or ride; so does what only some players see. */
-    private List<Entity> aroundDoors() {
+    private static List<Entity> around(List<Door> doors, double range) {
         org.bukkit.util.BoundingBox b = null;
         for (Door a : doors) {
             org.bukkit.util.BoundingBox o = new org.bukkit.util.BoundingBox(a.midX2() / 2.0, a.y, a.midZ2() / 2.0, a.midX2() / 2.0, a.y, a.midZ2() / 2.0);
             b = b == null ? o : b.union(o);
         }
-        return doors.getFirst().world.getNearbyEntities(b.expand(RANGE), x -> !(x instanceof Player) && !(x instanceof org.bukkit.entity.Projectile)
+        return doors.getFirst().world.getNearbyEntities(b.expand(range), x -> !(x instanceof Player) && !(x instanceof org.bukkit.entity.Projectile)
                 && x.isVisibleByDefault() && !(x.getVehicle() instanceof Player) && x.getPassengers().stream().noneMatch(Player.class::isInstance)).stream().toList();
     }
 
@@ -928,7 +1205,8 @@ final class ViewPortals implements Listener {
         fresh.removeAll(v.sent);
         v.sent = now;
         if (fresh.isEmpty()) return;
-        v.under.keySet().removeIf(at -> fresh.contains((long) (BlockPos.getX(at) >> 4) << 32 | BlockPos.getZ(at) >> 4 & 0xffffffffL));
+        v.shown.cubes.keySet().removeIf(s -> fresh.contains((long) SectionPos.x(s) << 32 | SectionPos.z(s) & 0xffffffffL));
+        v.ahead = Set.of();
         v.tinted.keySet().removeAll(fresh);
         v.lit.keySet().removeIf(s -> fresh.contains((long) SectionPos.x(s) << 32 | SectionPos.z(s) & 0xffffffffL));
         v.eye = null;
@@ -973,6 +1251,8 @@ final class ViewPortals implements Listener {
         final int[] yFrom = new int[DEPTH];
         final int[] yTo = new int[DEPTH];
         final boolean[][] seen = new boolean[DEPTH][];
+        /** What of the portal's plane is hidden from the eye by the blocks before it: 1 hidden, 2 not. */
+        private byte[][] walls;
 
         Cone(Gate g, double ex, double ey, double ez) {
             this.g = g;
@@ -1001,6 +1281,71 @@ final class ViewPortals implements Listener {
             }
         }
 
+        /** Behind the opening or a wall for this eye; if "sure", even after a few steps to the side. */
+        boolean hidden(int x, int y, int z, boolean sure) {
+            int n = layer(x, z);
+            if (n < 0 || n >= DEPTH) return false;
+            double near = (e - 0.5) / (e + n + 0.5);
+            int u = (int) Math.floor(eu + ((a.alongX ? x : z) + 0.5 - eu) * near);
+            int v = (int) Math.floor(ey + (y + 0.5 - ey) * near);
+            int kind = sure ? 1 : 0;
+            int r = sure ? 2 : 0;
+            if (u - r < u0 || u + r > u1 || v - r < y0 || v + r > y1) return false;
+            if (walls == null) walls = new byte[4][(u1 - u0 + 1) * (y1 - y0 + 1)];
+            int at = (u - u0) * (y1 - y0 + 1) + v - y0;
+            byte known = walls[kind][at];
+            if (known != 0) return known == 1;
+            boolean all = true;
+            for (int i = -r; all && i <= r; i++) for (int j = -r; all && j <= r; j++) all = blocked(u + i, v + j, kind);
+            walls[kind][at] = (byte) (all ? 1 : 2);
+            return all;
+        }
+
+        /** A whole cube of 16 blocks, behind the opening or walls. */
+        boolean hides(long s) {
+            int c0 = (a.alongX ? SectionPos.z(s) : SectionPos.x(s)) << 4;
+            int from = forward ? c0 - a.plane - 1 : a.plane - 16 - c0;
+            if (from < 0 || from + 15 >= DEPTH) return false;
+            double close = (e - 0.5) / (e + from);
+            double far = (e - 0.5) / (e + from + 16);
+            double du = ((a.alongX ? SectionPos.x(s) : SectionPos.z(s)) << 4) - eu;
+            double dy = (SectionPos.y(s) << 4) - ey;
+            int uMin = (int) Math.floor(eu + Math.min(du * close, du * far)) - 1;
+            int uMax = (int) Math.floor(eu + Math.max((du + 16) * close, (du + 16) * far)) + 1;
+            int yMin = (int) Math.floor(ey + Math.min(dy * close, dy * far)) - 1;
+            int yMax = (int) Math.floor(ey + Math.max((dy + 16) * close, (dy + 16) * far)) + 1;
+            if (uMin < u0 || uMax > u1 || yMin < y0 || yMax > y1) return false;
+            if (walls == null) walls = new byte[4][(u1 - u0 + 1) * (y1 - y0 + 1)];
+            for (int u = uMin; u <= uMax; u++) for (int y = yMin; y <= yMax; y++) if (!blocked(u, y, 0)) return false;
+            return true;
+        }
+
+        private boolean blocked(int u, int y, int kind) {
+            if (u >= a.u && u < a.u + a.width && y >= a.y && y < a.y + a.height) return true;
+            int at = (u - u0) * (y1 - y0 + 1) + y - y0;
+            if (walls[kind + 2][at] == 0) walls[kind + 2][at] = (byte) (wall(u, y, kind == 1 ? 0.6 : 0) ? 1 : 2);
+            return walls[kind + 2][at] == 1;
+        }
+
+        /** What stands close to the eye moves too much with every step to be counted on. */
+        private boolean wall(int u, int y, double since) {
+            double far = forward ? a.plane + 0.5 : -a.plane - 0.5; // counted towards the portal
+            double from = far - (e - 0.5);
+            int steps = (int) Math.ceil((e - 0.5) * 2);
+            // around the opening, stairs and slabs will do: nobody looks for the spawn through their gaps
+            boolean frame = u >= a.u - FRAME && u < a.u + a.width + FRAME && y >= a.y - FRAME && y < a.y + a.height + FRAME;
+            for (int i = steps; i > 0 && i >= steps * since; i--) { // most walls are close to the portal
+                double t = (double) i / steps;
+                double d = from + (far - from) * t;
+                int c = (int) Math.floor(forward ? d : -d);
+                int w = (int) Math.floor(eu + (u + 0.5 - eu) * t);
+                int h = (int) Math.floor(ey + (y + 0.5 - ey) * t);
+                BlockState b = g.here.state(a.alongX ? w : c, h, a.alongX ? c : w);
+                if (b.isSolidRender() || frame && b.canOcclude()) return true;
+            }
+            return false;
+        }
+
         private int layer(int x, int z) {
             int c = a.alongX ? z : x;
             return forward ? c - a.plane - 1 : a.plane - 1 - c;
@@ -1020,51 +1365,133 @@ final class ViewPortals implements Listener {
         }
     }
 
+    /** What of a campus will be seen while someone walks up to one side of a portal, cube by cube, what shows first in front. */
+    private static final class Path {
+        final Area of;
+        final Move move;
+        final int since;
+        long[] cubes;
+        long[][] cells;
+        private Map<Long, long[]> bits = new java.util.LinkedHashMap<>();
+        private long cube = Long.MIN_VALUE;
+        private long[] row;
+
+        Path(Gate g, int side, int now) {
+            of = g.there;
+            move = g.move;
+            since = now;
+            Pass p = new Pass(new Viewer(), List.of(g));
+            p.path = this;
+            Door a = g.from;
+            for (double e : STEPS) {
+                for (int i = -1; i <= 1; i++) {
+                    if (i != 0 && e > 5) continue;
+                    double u = a.u + a.width / 2.0 + i * a.width * 0.3;
+                    double across = side > 0 ? a.plane + 1 - e : a.plane + e;
+                    Cone c = new Cone(g, a.alongX ? u : across, a.y + 1.62, a.alongX ? across : u);
+                    p.cones.clear();
+                    p.cones.add(c);
+                    scan(c, p);
+                }
+            }
+            cubes = bits.keySet().stream().mapToLong(Long::longValue).toArray();
+            cells = new long[cubes.length][];
+            for (int c = 0; c < cubes.length; c++) {
+                long[] in = bits.get(cubes[c]);
+                int n = 0;
+                for (long b : in) n += Long.bitCount(b);
+                cells[c] = new long[n];
+                n = 0;
+                SectionPos at = SectionPos.of(cubes[c]);
+                for (int i = 0; i < 4096; i++) {
+                    if ((in[i >> 6] >> i & 1) != 0) cells[c][n++] = BlockPos.asLong(at.minBlockX() + (i & 15), at.minBlockY() + (i >> 8), at.minBlockZ() + (i >> 4 & 15));
+                }
+            }
+            bits = null;
+            row = null;
+        }
+
+        void add(int x, int y, int z) {
+            long s = SectionPos.asLong(x >> 4, y >> 4, z >> 4);
+            if (s != cube) {
+                cube = s;
+                row = bits.computeIfAbsent(s, k -> new long[64]);
+            }
+            int i = (y & 15) << 8 | (z & 15) << 4 | x & 15;
+            row[i >> 6] |= 1L << i;
+        }
+    }
+
     /** What changes for one player between two pictures. */
     private static final class Pass {
         final Viewer v;
         final List<Gate> gates;
         final List<Cone> cones = new ArrayList<>();
-        final Long2ObjectOpenHashMap<BlockState> shown = new Long2ObjectOpenHashMap<>();
-        final Long2ObjectOpenHashMap<BlockState> under = new Long2ObjectOpenHashMap<>();
+        final Cells shown = new Cells();
         final Long2ObjectOpenHashMap<BlockState> changes = new Long2ObjectOpenHashMap<>();
         /** The cubes with something of the campus in them, and those whose light has to be sent. */
         final Set<Long> touched = new HashSet<>();
         final Map<Long, Cone> columns = new HashMap<>();
         final Set<Long> relit = new HashSet<>();
+        /** The cubes with changes that are in sight, and those that are drawn ahead entirely. */
+        final Set<Long> urgent = new HashSet<>();
+        final Set<Long> ahead;
+        boolean drawingAhead;
+        /** If set, what is seen is only noted there. */
+        Path path;
         long cube = Long.MIN_VALUE;
+        Gate cubeGate;
+        boolean cubeLight;
+        boolean known;
         boolean done;
         byte[][] had;
+        Cube old;
+        Cube now;
+        /** The same openings and maps as last time; and whether the spawn itself has changed since. */
+        final boolean same;
+        final boolean moved;
 
         Pass(Viewer v, List<Gate> gates) {
             this.v = v;
+            ahead = new HashSet<>(v.ahead);
+            same = gates.equals(v.seen);
+            moved = v.here != null && v.here != gates.getFirst().here;
             this.gates = gates;
         }
 
         /** A cell that is seen: this block, in this light. */
         void show(Cone k, int x, int y, int z, BlockState there, boolean light) {
             Gate g = k.g;
-            if (!g.here.has(x, z)) return; // their game does not have this part of the map either
-            long at = BlockPos.asLong(x, y, z);
-            BlockState real = g.here.state(x, y, z);
-            BlockState now = v.shown.isEmpty() ? null : v.shown.get(at);
-            if (now == null || v.under.get(at) != real) now = real;
-            if (now != there) changes.put(at, there);
-            if (there != real) {
-                shown.put(at, there);
-                under.put(at, real);
-            }
-            if (!light) return;
             long s = SectionPos.asLong(x >> 4, y >> 4, z >> 4);
-            if (s != cube) {
+            if (s != cube || g != cubeGate || light != cubeLight) {
                 cube = s;
-                touched.add(s);
-                columns.putIfAbsent((long) (x >> 4) << 32 | z >> 4 & 0xffffffffL, k);
+                cubeGate = g;
+                cubeLight = light;
+                known = g.here.has(x, z);
+                old = v.shown.cubes.get(s);
+                if (known) now = shown.cubes.computeIfAbsent(s, key -> new Cube());
+                if (known) now.owner = g.from;
                 had = v.lit.get(s);
-                done = relit.contains(s);
+                done = !light || relit.contains(s);
+                if (light && known) {
+                    touched.add(s);
+                    columns.putIfAbsent((long) (x >> 4) << 32 | z >> 4 & 0xffffffffL, k);
+                }
+            }
+            if (!known) return; // their game does not have this part of the map either
+            int i = (y & 15) << 8 | (z & 15) << 4 | x & 15;
+            BlockState was = old == null ? null : old.cells[i];
+            if (was != null && moved && v.here.state(x, y, z) != g.here.state(x, y, z)) was = null;
+            boolean first = was == null;
+            if (first) was = g.here.state(x, y, z);
+            now.cells[i] = there;
+            if (was != there) {
+                changes.put(BlockPos.asLong(x, y, z), there);
+                if (!drawingAhead) urgent.add(s);
+            } else if (!first && same && old.owner == g.from) {
+                return; // as it was, light included
             }
             if (done) return;
-            int i = (y & 15) << 8 | (z & 15) << 4 | x & 15;
             for (int kind = 0; kind < 2; kind++) {
                 int has = had == null ? g.here.light(kind == 0, x, y, z) : had[kind][i >> 1] >> ((i & 1) << 2) & 15;
                 if (g.lightThere(kind == 0, x, y, z) == has) continue;
@@ -1072,6 +1499,41 @@ final class ViewPortals implements Listener {
                 done = true;
                 return;
             }
+        }
+
+        /** Draws some of what will be seen further on, where a wall hides it for now. True if there may be more. */
+        boolean ahead(Path w) {
+            drawingAhead = true;
+            Cone k = cones.getFirst();
+            int before = changes.size();
+            int lights = relit.size();
+            for (int i = 0; i < w.cubes.length; i++) {
+                if (ahead.contains(w.cubes[i])) continue;
+                if (changes.size() - before + (relit.size() - lights) * LIGHT_COST > AHEAD_COST) return true;
+                long[] cells = w.cells[i];
+                Cube drawn = same ? v.shown.cubes.get(w.cubes[i]) : null;
+                boolean any = false; // a few of them tell if it is worth looking at all
+                for (int j = 0; !any && j < cells.length; j += Math.max(1, cells.length / 16)) {
+                    int x = BlockPos.getX(cells[j]);
+                    int y = BlockPos.getY(cells[j]);
+                    int z = BlockPos.getZ(cells[j]);
+                    any = drawn != null && drawn.cells[(y & 15) << 8 | (z & 15) << 4 | x & 15] != null || k.hidden(x, y, z, true);
+                }
+                if (!any) continue;
+                Cube seen = shown.cubes.get(w.cubes[i]);
+                boolean all = true;
+                for (long at : cells) {
+                    int x = BlockPos.getX(at);
+                    int y = BlockPos.getY(at);
+                    int z = BlockPos.getZ(at);
+                    int c = (y & 15) << 8 | (z & 15) << 4 | x & 15;
+                    if (seen != null && seen.cells[c] != null || drawn != null && drawn.cells[c] != null) continue;
+                    if (k.hidden(x, y, z, true)) show(k, x, y, z, k.g.there.state(x + k.g.move.dx, y + k.g.move.dy, z + k.g.move.dz), true);
+                    else all = false;
+                }
+                if (all) ahead.add(w.cubes[i]);
+            }
+            return false;
         }
 
         boolean seen(int x, int y, int z, Cone upTo) {
@@ -1086,35 +1548,63 @@ final class ViewPortals implements Listener {
             for (Cone c : cones) if (c.behind(x, y, z)) return c.g;
             return null;
         }
+
+        boolean hides(long s) {
+            for (Cone c : cones) if (c.hides(s)) return true;
+            return false;
+        }
+
+        /** The opening behind which this cell belongs to the campus: seen through it, or out of sight. */
+        Gate drawn(int x, int y, int z) {
+            Gate g = keeper(x, y, z);
+            if (g != null) return g;
+            for (Cone c : cones) if (c.hidden(x, y, z, false)) return c.g;
+            return null;
+        }
     }
 
+
     /** Everything the eye sees through the openings, as the difference with what the player's game shows already. */
-    private static Result see(double ex, double ey, double ez, List<Gate> gates, Map<Door, Location> eyes, Viewer v, int minLight) {
+    private static Result see(double ex, double ey, double ez, List<Gate> gates, Map<Door, Location> eyes, Viewer v, Path path, int minLight) {
         Pass p = new Pass(v, gates);
         for (Gate g : gates) {
             Location at = eyes.get(g.from);
-            Cone c = new Cone(g, at.getX(), at.getY(), at.getZ());
-            p.cones.add(c);
-            if (g != gates.getFirst() || c.e > AHEAD_FROM) continue;
-            // the opening shows much more with every step now: what a few steps ahead will show, still hidden by the frame
-            double on = (c.e - 0.5) * AHEAD * (c.forward ? 1 : -1);
-            p.cones.add(new Cone(g, g.from.alongX ? at.getX() : at.getX() + on, at.getY(), g.from.alongX ? at.getZ() + on : at.getZ()));
+            p.cones.add(new Cone(g, at.getX(), at.getY(), at.getZ()));
         }
         for (Cone c : p.cones) scan(c, p);
-        for (Long2ObjectMap.Entry<BlockState> c : v.shown.long2ObjectEntrySet()) {
-            long at = c.getLongKey();
-            int x = BlockPos.getX(at);
-            int y = BlockPos.getY(at);
-            int z = BlockPos.getZ(at);
-            if (p.shown.containsKey(at) || p.seen(x, y, z, null)) continue;
-            BlockState real = real(gates, x, y, z);
-            if (v.under.get(at) != real) continue; // changed for real meanwhile: the game shows it already
-            if (p.keeper(x, y, z) != null) { // hidden behind something now, but still behind the opening: no need to touch it
-                p.shown.put(at, c.getValue());
-                p.under.put(at, real);
-                p.touched.add(SectionPos.asLong(x >> 4, y >> 4, z >> 4));
-            } else {
-                p.changes.put(at, real == null ? AIR : real);
+        boolean more = path != null && p.ahead(path);
+        for (Long2ObjectMap.Entry<Cube> e : v.shown.cubes.long2ObjectEntrySet()) {
+            long s = e.getLongKey();
+            Cube o = e.getValue();
+            Cube n = p.shown.cubes.get(s);
+            int x0 = SectionPos.x(s) << 4;
+            int y0 = SectionPos.y(s) << 4;
+            int z0 = SectionPos.z(s) << 4;
+            if (!p.moved && p.hides(s)) {
+                p.touched.add(s);
+                if (n == null) p.shown.cubes.put(s, o);
+                else for (int i = 0; i < 4096; i++) if (n.cells[i] == null) n.cells[i] = o.cells[i];
+                continue;
+            }
+            for (int i = 0; i < 4096; i++) {
+                BlockState was = o.cells[i];
+                if (was == null || n != null && n.cells[i] != null) continue;
+                int x = x0 + (i & 15);
+                int y = y0 + (i >> 8);
+                int z = z0 + (i >> 4 & 15);
+                if (p.moved && v.here.state(x, y, z) != real(gates, x, y, z)) continue; // changed for real meanwhile: the game shows it already
+                if (p.drawn(x, y, z) != null) { // out of sight now: no need to touch it
+                    if (n == null) {
+                        p.shown.cubes.put(s, n = new Cube());
+                        n.owner = o.owner;
+                        p.touched.add(s);
+                    }
+                    n.cells[i] = was;
+                } else {
+                    BlockState real = real(gates, x, y, z);
+                    if (was != real) p.changes.put(BlockPos.asLong(x, y, z), real == null ? AIR : real);
+                    p.ahead.remove(s);
+                }
             }
         }
         for (long at : p.changes.keySet()) { // the game works the light out again around a change
@@ -1147,11 +1637,11 @@ final class ViewPortals implements Listener {
         Map<Packet<?>, Double> far = new java.util.IdentityHashMap<>();
         for (Packet<?> k : out) {
             double[] d = {k instanceof ClientboundChunksBiomesPacket ? -1 : 0};
-            if (k instanceof ClientboundSectionBlocksUpdatePacket b) b.runUpdates((at, state) -> d[0] = d[0] == 0 ? at.distToCenterSqr(ex, ey, ez) : d[0]);
+            if (k instanceof ClientboundSectionBlocksUpdatePacket b) b.runUpdates((at, state) -> d[0] = d[0] != 0 ? d[0] : at.distToCenterSqr(ex, ey, ez) + (p.urgent.contains(SectionPos.asLong(at)) ? 0 : 1e6));
             far.put(k, d[0]);
         }
         out.sort(java.util.Comparator.comparingDouble(far::get)); // what is near first
-        return new Result(p.shown, p.under, lit, tinted, out, out.stream().mapToInt(ViewPortals::cells).sum());
+        return new Result(p.shown, lit, tinted, out, out.stream().mapToInt(ViewPortals::cells).sum(), p.ahead, more);
     }
 
     /** The campus is not copied yet there: to be asked again. */
@@ -1224,7 +1714,10 @@ final class ViewPortals implements Listener {
                 int z = a.alongX ? a.plane : u;
                 if (y < k.y0 || y > k.y1 || !g.here.state(x, y, z).is(Blocks.NETHER_PORTAL)) continue;
                 last[(u - lu) * lh + y - ly] = true;
-                p.show(k, x, y, z, AIR, false); // no purple in front of the campus
+                if (p.path != null) continue;
+                // no purple in front of the campus: what grows on the ground there
+                BlockState on = g.there.state(x + m.dx, y + m.dy, z + m.dz);
+                p.show(k, x, y, z, on.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty() ? on : AIR, false);
             }
         }
         for (int n = 0; n < DEPTH; n++) {
@@ -1262,7 +1755,8 @@ final class ViewPortals implements Listener {
                         any = true;
                     }
                     seen[at] = true;
-                    if (first || !p.seen(x, y, z, k)) p.show(k, x, y, z, there, true);
+                    if (p.path != null) p.path.add(x, y, z);
+                    else if (first || !p.seen(x, y, z, k)) p.show(k, x, y, z, there, true);
                 }
             }
             if (!any) return;
@@ -1306,11 +1800,13 @@ final class ViewPortals implements Listener {
     /** The campus's light behind the opening, this side's around it (or everywhere, without a pass). */
     private static byte[][] light(SectionPos s, List<Gate> gates, Pass p) {
         byte[][] out = new byte[2][2048];
+        Gate all = null;
+        if (p != null) for (Cone c : p.cones) if (all == null && c.hides(s.asLong())) all = c.g;
         for (int i = 0; i < 4096; i++) {
             int x = s.minBlockX() + (i & 15);
             int z = s.minBlockZ() + (i >> 4 & 15);
             int y = s.minBlockY() + (i >> 8);
-            Gate g = p == null ? null : p.keeper(x, y, z);
+            Gate g = p == null ? null : all != null ? all : p.drawn(x, y, z);
             for (int kind = 0; kind < 2; kind++) {
                 int l = g != null ? g.lightThere(kind == 0, x, y, z) : real(gates, kind == 0, x, y, z);
                 out[kind][i >> 1] |= (byte) (l << ((i & 1) << 2));
@@ -1327,10 +1823,14 @@ final class ViewPortals implements Listener {
             Long2ObjectOpenHashMap<BlockState> real = new Long2ObjectOpenHashMap<>();
             ServerLevel level = ((CraftWorld) p.getWorld()).getHandle();
             BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
-            for (long c : v.shown.keySet()) {
-                at.set(c);
-                if (level.getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4) != null) real.put(c, level.getBlockState(at));
-            }
+            v.shown.cubes.forEach((s, cube) -> {
+                if (level.getChunkSource().getChunkNow(SectionPos.x(s), SectionPos.z(s)) == null) return;
+                for (int i = 0; i < 4096; i++) {
+                    if (cube.cells[i] == null) continue;
+                    BlockState now = level.getBlockState(at.set((SectionPos.x(s) << 4) + (i & 15), (SectionPos.y(s) << 4) + (i >> 8), (SectionPos.z(s) << 4) + (i >> 4 & 15)));
+                    if (now != cube.cells[i]) real.put(at.asLong(), now);
+                }
+            });
             Map<Long, byte[][]> light = new HashMap<>();
             for (long c : v.lit.keySet()) light.put(c, light(SectionPos.of(c), v.gates, null));
             var back = packets(real, light, level.getLightEngine().getMinLightSection());
@@ -1350,11 +1850,14 @@ final class ViewPortals implements Listener {
         v.epoch++;
         v.queue.clear();
         v.queued = 0;
-        v.shown = new Long2ObjectOpenHashMap<>();
-        v.under = new Long2ObjectOpenHashMap<>();
+        v.shown = new Cells();
+        v.here = null;
+        v.seen = List.of();
         v.lit = new HashMap<>();
         v.tinted = new HashMap<>();
         v.sent = Set.of();
+        v.ahead = Set.of();
+        v.path = null;
         v.gates = List.of();
         v.eye = null;
     }
@@ -1372,19 +1875,115 @@ final class ViewPortals implements Listener {
     public void onMove(PlayerMoveEvent ev) {
         if (ev instanceof PlayerTeleportEvent || !ev.hasChangedPosition()) return;
         Player p = ev.getPlayer();
-        Viewer v = viewers.get(p.getUniqueId());
-        if (v == null || v.gates.isEmpty() || p.isInsideVehicle()) return;
         Location f = ev.getFrom();
         Location t = ev.getTo();
+        Gate g = through(p, f, t);
+        if (g == null) return;
+        Viewer v = viewers.get(p.getUniqueId());
+        if (!seamless() || !pass(p, v, t, g, g.from.across(f.getX(), f.getZ()) < g.from.plane + 0.5)) cross(p, v, t, g, t.toVector().subtract(f.toVector()));
+    }
+
+    /**
+     * A running step can cross the middle and end with the body in the real blocks behind the opening, which the player's
+     * game knows nothing of: the server would push them back, and they would hang in the air for a moment.
+     */
+    @EventHandler
+    public void onRefused(io.papermc.paper.event.player.PlayerFailMoveEvent ev) {
+        switch (ev.getFailReason()) {
+            case CLIPPED_INTO_BLOCK, MOVED_WRONGLY -> {
+                if (through(ev.getPlayer(), ev.getFrom(), ev.getTo()) == null) return;
+                ev.setAllowed(true);
+                ev.setLogWarning(false);
+            }
+            default -> { }
+        }
+    }
+
+    /** The portal whose middle is crossed by this step, or null. */
+    private Gate through(Player p, Location f, Location t) {
+        Viewer v = viewers.get(p.getUniqueId());
+        if (v == null || p.isInsideVehicle()) return null;
         for (Gate g : v.gates) {
             Door a = g.from;
             if (a.world != t.getWorld()) continue;
             double mid = a.plane + 0.5;
             if (a.across(f.getX(), f.getZ()) < mid == a.across(t.getX(), t.getZ()) < mid) continue;
             double u = a.along(t.getX(), t.getZ());
-            if (u < a.u || u > a.u + a.width || t.getY() < a.y - 0.6 || t.getY() > a.y + a.height) continue;
-            cross(p, v, t, g, t.toVector().subtract(f.toVector()));
-            return;
+            if (u >= a.u && u <= a.u + a.width && t.getY() >= a.y - 0.6 && t.getY() <= a.y + a.height) return g;
+        }
+        return null;
+    }
+
+    /**
+     * To the other side without the player's game knowing: it goes on counting from where it was (see Shift), and what it
+     * showed through the opening is the ground it walks on. False if there is no room there.
+     */
+    private boolean pass(Player p, Viewer v, Location t, Gate g, boolean up) {
+        ServerPlayer s = ((CraftPlayer) p).getHandle();
+        ServerLevel level = s.level();
+        Move m = g.move;
+        Door a = g.from;
+        int cx = t.getBlockX() + m.dx >> 4;
+        int cz = t.getBlockZ() + m.dz >> 4;
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) if (level.getChunkSource().getChunkNow(cx + x, cz + z) == null) return false;
+        s.setPos(t.getX(), t.getY(), t.getZ());
+        if (!shifts.containsKey(p.getUniqueId()) || !level.noCollision(s, s.getBoundingBox().move(m.dx, m.dy, m.dz).deflate(0.05, 0.3, 0.05))) return false;
+        OpCape.off(p);
+
+        Shift h = shifts.get(p.getUniqueId());
+        Shift.By by = h.by().and(m.dx, m.dy, m.dz);
+        unhang(p, v);
+        v.epoch++;
+        Viewer w = new Viewer();
+        w.settling = true;
+        w.crossedAt = Bukkit.getCurrentTick();
+        viewers.put(p.getUniqueId(), w);
+        List<Packet<? super ClientGamePacketListener>> map = new ArrayList<>();
+        int wall = a.plane + (a.alongX ? m.dz : m.dx);
+        int now = Bukkit.getCurrentTick();
+        for (int[] d : AROUND) {
+            int far = Math.max(Math.abs(d[0]), Math.abs(d[1]));
+            if (far > p.getViewDistance() + 1) continue;
+            long k = Shift.key(cx + d[0], cz + d[1]);
+            int low = (a.alongX ? cz + d[1] : cx + d[0]) << 4;
+            // behind them, what is left of the spawn goes at once: they may turn round
+            if (far > 1 && (up ? low + 15 < wall : low > wall)) map.add(new net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket(new ChunkPos(cx + d[0], cz + d[1])));
+            ClientboundLevelChunkWithLightPacket c = g.to.chunks.get(k);
+            if (c == null && far <= 2) c = chunk(g.to, k, now);
+            if (c != null) map.add(hidden(c));
+        }
+        var loader = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel) level).moonrise$getPlayerChunkLoader();
+        level.getWaypointManager().removePlayer(s);
+        h.leave(by);
+        loader.removePlayer(s);
+        h.arrive(by);
+        s.connection.internalTeleport(new PositionMoveRotation(new Vec3(m.dx, m.dy, m.dz), Vec3.ZERO, 0, 0), java.util.EnumSet.of(Relative.X, Relative.Y, Relative.Z,
+                Relative.Y_ROT, Relative.X_ROT, Relative.DELTA_X, Relative.DELTA_Y, Relative.DELTA_Z));
+        h.landed();
+        s.connection.send(new ClientboundSetChunkCacheCenterPacket(cx, cz));
+        if (!map.isEmpty()) send(p, map);
+        loader.addPlayer(s);
+        s.connection.resetPosition(); // or this would look like cheating
+        try { // the game was not told, so it will not answer
+            s.connection.handleAcceptTeleportPacket(new net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket(AWAITED.getInt(s.connection),
+                    s.getX(), s.getY(), s.getZ(), s.getYRot(), s.getXRot()));
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+        around(s);
+        watch(p);
+        plugin.arrivedByPortal(p, g.to.spot);
+        return true;
+    }
+
+    private static final java.lang.reflect.Field AWAITED;
+
+    static {
+        try {
+            AWAITED = net.minecraft.server.network.ServerGamePacketListenerImpl.class.getDeclaredField("awaitingTeleport");
+            AWAITED.setAccessible(true);
+        } catch (NoSuchFieldException e) {
+            throw new ExceptionInInitializerError(e);
         }
     }
 
@@ -1415,6 +2014,7 @@ final class ViewPortals implements Listener {
                 ClientboundLevelChunkWithLightPacket c = g.to.chunks.get(k);
                 if (c == null && far <= 2) c = chunk(g.to, k, now);
                 if (c == null) continue;
+                hidden(c);
                 boolean ahead = (d[0] * step.getX() + d[1] * step.getZ()) / len > -1.5;
                 if (far <= 2 || far <= FIRST_CHUNKS && ahead) first.add(c);
                 else later.add(c);
@@ -1457,11 +2057,12 @@ final class ViewPortals implements Listener {
     public void onClick(PlayerInteractEvent ev) {
         Block b = ev.getClickedBlock();
         Viewer v = b == null ? null : viewers.get(ev.getPlayer().getUniqueId());
-        if (v == null || !v.shown.containsKey(BlockPos.asLong(b.getX(), b.getY(), b.getZ()))) return;
+        BlockState shown = v == null ? null : v.shown.get(b.getX(), b.getY(), b.getZ());
+        if (shown == null || shown == ((org.bukkit.craftbukkit.block.data.CraftBlockData) b.getBlockData()).getState()) return;
         ev.setCancelled(true);
         Bukkit.getScheduler().runTaskLater(plugin, () -> { // the server has just sent the real ones: shows the others again
             for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
-                v.under.remove(BlockPos.asLong(b.getX() + x, b.getY() + y, b.getZ() + z));
+                v.shown.remove(b.getX() + x, b.getY() + y, b.getZ() + z);
             }
             v.eye = null;
         }, 2L);
@@ -1470,7 +2071,10 @@ final class ViewPortals implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onTeleport(PlayerTeleportEvent ev) {
         Viewer v = viewers.get(ev.getPlayer().getUniqueId());
-        if (v != null && !v.shown.isEmpty() && ev.getFrom().getWorld() == ev.getTo().getWorld()) clear(ev.getPlayer(), v);
+        boolean same = ev.getFrom().getWorld() == ev.getTo().getWorld();
+        if (v != null && !v.shown.isEmpty() && same) clear(ev.getPlayer(), v);
+        Shift h = shifts.get(ev.getPlayer().getUniqueId());
+        if (h != null && h.by() != Shift.By.NONE && same && ev.getFrom().distanceSquared(ev.getTo()) > 64 * 64) rebase(ev.getPlayer(), h);
     }
 
     @EventHandler
@@ -1488,12 +2092,22 @@ final class ViewPortals implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent ev) {
         strangers.remove(ev.getPlayer().getUniqueId());
+        shifts.remove(ev.getPlayer().getUniqueId());
         Viewer v = viewers.remove(ev.getPlayer().getUniqueId());
         if (v != null) v.epoch++;
     }
 
     void stop() {
         clearAll();
+        shifts.forEach((id, h) -> {
+            Player p = Bukkit.getPlayer(id);
+            if (p == null) return;
+            if (h.by() != Shift.By.NONE) {
+                rebase(p, h);
+                ((CraftPlayer) p).getHandle().connection.internalTeleport(p.getLocation());
+            }
+            h.remove();
+        });
         strangers.forEach((id, all) -> {
             Player p = Bukkit.getPlayer(id);
             if (p != null) for (Entity x : all) p.showEntity(plugin, x);
