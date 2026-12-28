@@ -1,5 +1,6 @@
 package fr.ynov.campus;
 
+import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
 import fr.ynov.campus.PoolPhysics.Event;
 import fr.ynov.campus.PoolPhysics.Path;
 import fr.ynov.campus.PoolPhysics.Shot;
@@ -26,6 +27,8 @@ import org.bukkit.Input;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
+import org.bukkit.craftbukkit.entity.CraftEntity;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
@@ -84,6 +87,7 @@ final class Pool extends CasinoGame implements Listener {
     private static final double W = 0.75;                         // size of the boards on the walls
     private static final int WEST = -8, EAST = 8, NORTH = -7, SOUTH = 6, HIGH = 7; // the walls
     private static final double RAIL = 0.13;                      // height of the rubber and the wood over the cloth
+    private static final double ABOVE = 2.8;                      // from the cloth to the view from above: the whole table at the game's normal field of view
     private static final double PULL = 24;                        // degrees of mouse for a full stroke
     private static final double SOFT = 0.25, HARD = 9.75;         // m/s
     private static final int LOOK_TIME = 60 * 20;                 // for a shot, against another player
@@ -130,6 +134,7 @@ final class Pool extends CasinoGame implements Listener {
         int resigning;        // until when a second click resigns
         boolean again;
         int lastAction, lastClick;
+        boolean above;        // watches the shot from over the table
         String line = "";
 
         Seat(int side) {
@@ -162,6 +167,7 @@ final class Pool extends CasinoGame implements Listener {
         double angle = 0, fineFrom, fineYaw;
         boolean fine;
         double startPitch, power, right, up;
+        final Interaction[] eyes = new Interaction[2]; // over the table: the side of the south at the bottom, then the north
         BlockDisplay stool;   // the player who bends over sits on it, so as not to move
         Location stand;
         Shot shot;
@@ -406,6 +412,7 @@ final class Pool extends CasinoGame implements Listener {
     private void close(Table t) {
         if (t.closed) return;
         stand(t);
+        below(t);
         t.closed = true;
         tables[t.slot] = null;
         clear(t);
@@ -430,6 +437,7 @@ final class Pool extends CasinoGame implements Listener {
         Seat o = t.other(s);
         boolean lost = t.phase == Phase.PLAY && t.versus();
         if (t.phase == Phase.PLAY && t.turn() == s) stand(t);
+        below(s);
         s.player = null;
         if (o.player == null) {
             close(t);
@@ -586,6 +594,14 @@ final class Pool extends CasinoGame implements Listener {
         }
         box(t, -1.507, 0, -1.5, -1.493, 0.0015, 1.5, Material.LIGHT_GRAY_CONCRETE); // the line and the spot
         turned(t, 1.5, 0, 0, 0.05, 0.0015, 0.05, Math.PI / 4, Material.LIGHT_GRAY_CONCRETE);
+        for (int i = 0; i < 2; i++) { // with the eyes of a player, or the game would slide from one height to the other
+            t.eyes[i] = spawn(new Location(world, t.x0, CLOTH + ABOVE - EYES, 0), Interaction.class, e -> {
+                e.setInteractionWidth(0.01f);
+                e.setInteractionHeight((float) (EYES / 0.85));
+            });
+            t.eyes[i].setRotation(i == 0 ? 180 : 0, 90); // forgotten when it appears
+            t.entities.add(t.eyes[i]);
+        }
         // three lamps hang over the table
         box(t, -2.6, 4.35, -0.05, 2.6, 4.45, 0.05, Material.GOLD_BLOCK);
         for (int k = -1; k <= 1; k++) {
@@ -1032,6 +1048,7 @@ final class Pool extends CasinoGame implements Listener {
             t.shot = PoolPhysics.play(t.game.table, s, true);
             t.frame = t.sound = 0;
             t.step = Step.ROLL;
+            above(t);
             t.power = -0.07;
             cue(t, 2);
             refresh(t);
@@ -1101,6 +1118,7 @@ final class Pool extends CasinoGame implements Listener {
     private void judge(Table t) {
         Seat s = t.turn(), o = t.other(s);
         stand(t);
+        below(t);
         Verdict v = t.game.play(t.shot);
         t.shot = null;
         set(t);
@@ -1137,6 +1155,7 @@ final class Pool extends CasinoGame implements Listener {
 
     private void finish(Table t, Seat winner, String why) {
         stand(t);
+        below(t);
         boolean real = t.game.shots > 1;
         t.phase = Phase.OVER;
         t.number++;
@@ -1310,7 +1329,7 @@ final class Pool extends CasinoGame implements Listener {
             if (t == null || !t.ready || t.closed) continue;
             if (t.phase == Phase.PLAY && t.step == Step.ROLL && t.shot != null) roll(t);
             for (Seat s : t.seats) {
-                if (s.player == null) continue;
+                if (s.player == null || s.above) continue;
                 if (s.resigning > 0 && now > s.resigning) s.resigning = 0;
                 boolean mine = t.phase == Phase.PLAY && t.turn() == s;
                 Button a = mine && t.step == Step.PULL ? null : aim(t, s);
@@ -1427,7 +1446,7 @@ final class Pool extends CasinoGame implements Listener {
         if (t == null || !t.ready) return;
         Seat s = seat(t, p);
         int now = Bukkit.getCurrentTick();
-        if (now - s.lastClick < 4) return; // one click can reach us twice
+        if (s.above || now - s.lastClick < 4) return; // one click can reach us twice
         s.lastClick = now;
         s.lastAction = now;
         boolean mine = t.phase == Phase.PLAY && t.turn() == s;
@@ -1495,6 +1514,34 @@ final class Pool extends CasinoGame implements Listener {
         stool.remove();
         if (p == null || !p.isOnline() || p.getWorld() != world) return;
         teleport(p, t.stand);
+    }
+
+    /** Both players watch the balls roll from over the table, their own side at the bottom. They do not move: only what their game shows does. */
+    private void above(Table t) {
+        for (Seat s : t.seats) {
+            if (s.player == null) continue;
+            s.above = true;
+            if (s.aim != null) {
+                s.aim = null;
+                hover(t, s);
+            }
+            see(s.player, t.eyes[s.player.getLocation().getZ() >= 0 ? 0 : 1]);
+        }
+    }
+
+    private void below(Table t) {
+        for (Seat s : t.seats) below(s);
+    }
+
+    private void below(Seat s) {
+        if (!s.above) return;
+        s.above = false;
+        see(s.player, s.player);
+    }
+
+    private static void see(Player p, Entity through) {
+        var c = ((CraftPlayer) p).getHandle().connection;
+        if (c != null) c.send(new ClientboundSetCameraPacket(((CraftEntity) through).getHandle()));
     }
 
     /** Shift while bent over: back to aiming. */
