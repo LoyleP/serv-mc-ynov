@@ -133,7 +133,7 @@ final class CampusEvents implements Listener, CommandExecutor {
     }
 
     /** Events that can still count: not closed yet. */
-    private List<EventRules.Def> live() {
+    List<EventRules.Def> live() {
         Set<String> done = finished;
         return defs.stream().filter(d -> !done.contains(d.id()) && !closed.contains(d.id())).toList();
     }
@@ -311,6 +311,14 @@ final class CampusEvents implements Listener, CommandExecutor {
                 plugin.sync(() -> sender.sendMessage(plugin.msg("error")));
             }
         });
+    }
+
+    /** The first of these targets (comma-separated) that Minecraft does not know, or null. */
+    static String unknown(String type, String targets) {
+        for (String t : targets.split(",")) {
+            if (type.equals("kill") ? !entityExists(t.toUpperCase(Locale.ROOT)) : Material.matchMaterial(t) == null) return t;
+        }
+        return null;
     }
 
     private static boolean entityExists(String name) {
@@ -659,13 +667,13 @@ final class CampusEvents implements Listener, CommandExecutor {
     }
 
     /** A ready-made event from config.yml (event-presets). */
-    private record Preset(String key, String title, EventRules.Type type, List<String> targets, Material icon, int cap) {}
+    record Preset(String key, String title, EventRules.Type type, List<String> targets, Material icon, int cap) {}
 
-    private static final String[][] DURATIONS = {
+    static final String[][] DURATIONS = {
             {"15m", "15 minutes"}, {"30m", "30 minutes"}, {"1h", "1 heure"}, {"2h", "2 heures"},
             {"1d", "1 jour"}, {"3d", "3 jours"}, {"7d", "7 jours"}};
 
-    private List<Preset> presets() {
+    List<Preset> presets() {
         List<Preset> out = new ArrayList<>();
         for (Map<?, ?> m : plugin.getConfig().getMapList("event-presets")) {
             try {
@@ -779,13 +787,22 @@ final class CampusEvents implements Listener, CommandExecutor {
             return;
         }
         if (slot >= DURATIONS.length) return;
-        Preset p = l.chosen;
+        player.closeInventory();
+        launch(player, l.chosen, DURATIONS[slot][0]);
+    }
+
+    String describe(Preset p) {
+        return capitalize(goal(new EventRules.Def(p.key(), p.title(), p.type(), Set.copyOf(p.targets()), 0, 1, p.cap(), List.of())))
+                + (p.cap() > 0 ? ", max " + p.cap() + " par joueur et par jour." : ".");
+    }
+
+    /** Starts a ready-made event now. */
+    void launch(Player player, Preset p, String duration) {
         String id = p.key() + "-" + DateTimeFormatter.ofPattern("yyMMddHHmm").format(java.time.LocalDateTime.now(zone));
         List<String> args = new ArrayList<>(List.of("event", "create", id, p.type().name().toLowerCase(Locale.ROOT),
-                p.targets().isEmpty() ? "any" : String.join(",", p.targets()), "now", DURATIONS[slot][0],
+                p.targets().isEmpty() ? "any" : String.join(",", p.targets()), "now", duration,
                 String.valueOf(p.cap())));
         args.addAll(Arrays.asList(p.title().split(" ")));
-        player.closeInventory();
         create(player, args.toArray(String[]::new));
     }
 

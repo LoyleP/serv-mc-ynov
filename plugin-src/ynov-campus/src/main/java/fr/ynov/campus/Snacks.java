@@ -745,6 +745,7 @@ final class Snacks extends CasinoGame implements Listener {
     private BlockDisplay glow(Table t, double a, double b, double high, Material m, Transformation from, int ticks) {
         BlockDisplay d = spawn(on(t, a, b, high), BlockDisplay.class, e -> {
             e.setBlock(m.createBlockData());
+            e.setBrightness(new Display.Brightness(15, 15)); // this one is meant to shine
             e.setTransformation(from);
         });
         t.loose.add(d);
@@ -1008,7 +1009,7 @@ final class Snacks extends CasinoGame implements Listener {
         return switch (b) {
             case DAILY -> "DÉFI DU JOUR<newline>" + (t.today == null ? "un instant..." : t.today.left() == 0 ? "fait : " + points(t.today.score())
                     : t.today.left() < SnackRules.MOVES ? "reprendre, " + t.today.left() + (t.today.left() > 1 ? " coups" : " coup") : "un seul essai");
-            case FREE -> "PARTIE LIBRE<newline>autant que tu veux";
+            case FREE -> "PARTIE LIBRE<newline>sans limite";
             case MENU -> "MENU<newline>" + (t.daily ? "partie gardée" : "arrêter là");
             case LEAVE -> "QUITTER<newline>le jeu";
         };

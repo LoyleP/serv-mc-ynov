@@ -71,7 +71,7 @@ final class Podium implements Listener {
         if (args[1].equalsIgnoreCase("remove")) {
             data.set(String.valueOf(slot), null);
             save();
-            sender.sendMessage("Podium spot " + slot + " removed.");
+            sender.sendMessage("Place " + slot + " du podium retirée.");
             return;
         }
         if (!(sender instanceof Player p)) {
@@ -84,7 +84,7 @@ final class Podium implements Listener {
         data.set(String.valueOf(slot), l);
         save();
         keepAlive();
-        sender.sendMessage("Podium spot " + slot + " set here, looking where you look.");
+        sender.sendMessage("Place " + slot + " du podium posée ici, elle regarde comme toi.");
     }
 
     /** Fetches the top 3 (off the main thread), then updates the spots. */

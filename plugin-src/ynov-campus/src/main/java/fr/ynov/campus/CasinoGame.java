@@ -173,7 +173,8 @@ abstract class CasinoGame {
         return world.spawn(l, type, e -> {
             e.setPersistent(false);
             e.getPersistentDataContainer().set(key, PersistentDataType.BYTE, (byte) 1);
-            if (e instanceof Display d) d.setBrightness(new Display.Brightness(15, 15));
+            // the writing at full light and what is under it softer: at full light, shaders turn every colour into white
+            if (e instanceof Display d) d.setBrightness(e instanceof BlockDisplay ? new Display.Brightness(12, 0) : new Display.Brightness(15, 15));
             setup.accept(e);
         });
     }

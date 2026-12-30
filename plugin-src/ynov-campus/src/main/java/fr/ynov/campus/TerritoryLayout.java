@@ -73,6 +73,18 @@ final class TerritoryLayout {
         return null;
     }
 
+    /** The other campus a square centred on x/z would take land from, or null. The hub circle inside a square stays free anyway. */
+    static String taken(Map<String, int[]> centers, Iterable<Area> areas, Rules r, String campus, int x, int z) {
+        int half = r.size() / 2;
+        Area square = new Area(campus, x - half, z - half, x + half - 1, z + half - 1);
+        for (Map.Entry<String, int[]> e : centers.entrySet()) {
+            int[] c = e.getValue();
+            if (!e.getKey().equals(campus) && square.meets(c[0] - half, c[1] - half, c[0] + half - 1, c[1] + half - 1)) return e.getKey();
+        }
+        for (Area a : areas) if (!a.campus().equals(campus) && square.meets(a.minX(), a.minZ(), a.maxX(), a.maxZ())) return a.campus();
+        return null;
+    }
+
     /** True if the two squares (centres a, b) overlap or are closer than the gap. */
     static boolean tooClose(int[] a, int[] b, Rules r) {
         int need = r.size() + r.gap();

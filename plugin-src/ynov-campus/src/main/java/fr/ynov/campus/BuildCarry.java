@@ -100,6 +100,7 @@ final class BuildCarry implements Listener, CommandExecutor {
             sender.sendMessage(plugin.msg("mod-no-permission"));
             return true;
         }
+        if (args.length == 0 && !carrying.containsKey(p.getUniqueId()) && plugin.adminMenu().open(p, "build")) return true;
         String sub = args.length == 0 ? "" : args[0].toLowerCase(java.util.Locale.ROOT);
         Carry old = carrying.remove(p.getUniqueId());
         if (old != null) despawn(old);

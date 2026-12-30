@@ -398,6 +398,19 @@ items:
     material: NAME_TAG
     amount: 1
     buy: 150
+  airtag:
+    stall: special
+    name: "Airtag"
+    custom: airtag
+    material: NAME_TAG
+    amount: 1
+    buy: 1000
+  airtag-map:                 # free, for players who have bought an Airtag
+    stall: special
+    name: "Carte Airtag perdue"
+    custom: airtag-map
+    material: FILLED_MAP
+    amount: 1
   saddle:
     stall: special
     name: "Selle"

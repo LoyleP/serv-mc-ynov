@@ -119,7 +119,9 @@ homes:
   tpa-expire-seconds: 60    # a /tpa request is forgotten after this
   tpa-cooldown-seconds: 300 # between two /tpa, for the one who moves and the one they join; never to the Nether or the End
 
-chest-guard: true           # in a chest, each player can only take what they put there
+chest-guard: true           # a chest with a name tag only opens for the player who put the tag on it
+airtag:
+  recall-price: 100         # YC to bring a tagged animal back to where it was tagged
 fair-minimap: true          # asks Xaero's minimap to switch off its cave map and its player radar
 
 # Chat. <campus> = coloured campus tag, <name> = player name, <message> = what they typed (plain text: players
@@ -220,6 +222,10 @@ afk:
 # Campus ranking. Points are earned in survival and go to the player's campus. Every source can be capped per
 # player per day, so mob farms or AFK cannot decide the ranking. Set a source to 0 to turn it off.
 # Change "season" to start a new ranking from zero (old seasons stay in the database).
+# Items left on the ground are removed this often, with a warning a minute before. 0: never.
+ground-clear:
+  minutes: 30
+
 # Campus territories (survival): one square per campus, placed at random on land by /campus territories generate.
 # Inside, only that campus (and ops) can break, place, or use doors, chests and the like. The hub stays free.
 territories:
@@ -372,11 +378,34 @@ messages:
   tpa-accepted: "<green>{player} a accepté la téléportation."
   tpa-denied: "<gray>Demande de {player} refusée."
   tpa-denied-by: "<red>{player} a refusé ta demande."
-  chest-not-yours: "<red>Cet objet appartient à {player}."
-  chest-not-empty: "<red>Impossible de le casser : il contient des objets de {player}."
-  chest-busy: "<red>{player} l'utilise en ce moment."
+  chest-locked: "<red>« {name} » est protégé par {player}."
+  chest-lock: "<green>« {name} » est protégé : toi seul peux l'ouvrir."
+  chest-renamed: "<green>Ton coffre s'appelle maintenant « {name} »."
+  chest-name-first: "<yellow>Donne d'abord un nom à ton étiquette, sur une enclume. Clique ensuite sur ton coffre avec : toi seul pourras l'ouvrir."
+  chest-placed-by: "<red>Ce coffre appartient à {player}, tu ne peux pas le protéger."
+  chest-loot: "<red>Ouvre d'abord ce coffre pour voir ce qu'il contient."
+  chest-hint: "<gray>Pour le protéger, clique dessus avec une <gold>étiquette</gold> nommée sur une enclume."
+  airtag-on: "<green>Airtag posé sur <white>{name}</white>. <gray>Prends la carte Airtag en main pour le suivre."
+  airtag-already: "<gray>Il a déjà ton Airtag. Clic droit avec la carte pour le retirer."
+  airtag-taken: "<red>Il porte déjà l'Airtag de <white>{player}</white>."
+  airtag-not-this: "<red>Un Airtag se pose sur un animal ou un villageois."
+  airtag-not-yours: "<red>Cet animal n'est pas à toi."
+  airtag-bucket: "<red>Il porte un Airtag : retire-le avant de le mettre dans un seau."
+  airtag-none: "<gray>Tu n'as pas d'Airtag en service. Clic droit sur un animal avec un Airtag."
+  airtag-off: "<green>L'Airtag de <white>{name}</white> t'a été rendu."
+  airtag-off-other: "<green>Airtag de <white>{name}</white> retiré et rendu à {player}."
+  airtag-killed: "<red><b>{player}</b> a tué <white>{name}</white> {when}. <gray>({place}) Ton Airtag t'a été rendu."
+  airtag-dead: "<red>Tu as perdu <white>{name}</white> {when}. <gray>({place}) Ton Airtag t'a été rendu."
+  airtag-lost: "<red>Impossible de retrouver <white>{name}</white> pour le moment."
+  airtag-back: "<green><white>{name}</white> est de retour ({place}) pour <white>{coins}</white>."
+  airtag-map-already: "<gray>Tu as déjà la carte Airtag dans ton inventaire."
+  airtag-map-first: "<red>Achète d'abord un Airtag : la carte est offerte avec."
+  airtag-map-given: "<green>Voilà une nouvelle carte Airtag."
   tpa-not-here: "<red>Impossible de rejoindre quelqu'un dans le Nether ou dans l'End."
   tpa-cooldown: "<red>Prochain /tpa possible dans {time}."
+  ground-soon: "<gold>Les objets laissés au sol disparaissent dans 1 minute."
+  ground-now: "<gold>Objets au sol supprimés dans 10 secondes"
+  ground-cleared: "<gray>{count} objets au sol supprimés."
   tpa-none: "<gray>Aucune demande de téléportation en attente."
   back-none: "<gray>Aucune position précédente."
   cc-no-campus: "<red>Choisis d'abord ton campus pour utiliser le chat de campus."

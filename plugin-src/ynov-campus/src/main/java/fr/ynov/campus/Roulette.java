@@ -348,7 +348,7 @@ final class Roulette extends CasinoGame implements Listener {
         int buttons = Button.values().length;
         for (Button b : Button.values()) {
             int i = b.ordinal();
-            Material m = i < 3 ? Material.BROWN_CONCRETE : b == Button.GO ? Material.LIME_CONCRETE : b == Button.LEAVE ? Material.RED_CONCRETE : Material.GRAY_CONCRETE;
+            Material m = i < 3 ? Material.BLUE_CONCRETE : b == Button.GO ? Material.LIME_CONCRETE : b == Button.LEAVE ? Material.RED_CONCRETE : Material.GRAY_CONCRETE;
             pad(t, i, buttons, WIDTH, m);
             text(t, t.cloth, (i + 0.5) * WIDTH / buttons, BUTTON / 2, 0.02, 0.38, 2, "<white><b>" + buttonLabel(b));
         }
@@ -365,7 +365,7 @@ final class Roulette extends CasinoGame implements Listener {
             double from = i == 0 ? 0 : SECTIONS[i - 1];
             cell(t, t.track, from * TRACK_CELL, TRACK_ROW, (SECTIONS[i] - from) * TRACK_CELL, TRACK_ROW, green, 0.55, names[i]);
         }
-        for (int d = 0; d < 10; d++) cell(t, t.track, d * WIDTH / 10, FINALE, WIDTH / 10, TRACK_DEPTH - FINALE, green, 0.5, "Finale " + d);
+        for (int d = 0; d < 10; d++) cell(t, t.track, d * WIDTH / 10, FINALE, WIDTH / 10, TRACK_DEPTH - FINALE, green, 0.42, "Finale " + d);
 
         buildWheel(t);
         croupier(t, t.x0 - 1.75);
@@ -412,8 +412,8 @@ final class Roulette extends CasinoGame implements Listener {
             case CHIP_A -> "Jeton<newline>" + yc(chips.get(0));
             case CHIP_B -> "Jeton<newline>" + yc(chips.get(1));
             case CHIP_C -> "Jeton<newline>" + yc(chips.get(2));
-            case UNDO -> "Annuler<newline>le dernier";
-            case CLEAR -> "Tout<newline>reprendre";
+            case UNDO -> "Annuler<newline>la mise";
+            case CLEAR -> "Tout<newline>annuler";
             case AGAIN -> "Rejouer<newline>mes mises";
             case ZERO -> "Zéro<newline>en prison";
             case TRIAL -> "Essai<newline>gratuit";

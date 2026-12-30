@@ -189,7 +189,7 @@ final class Coins implements Listener, CommandExecutor {
                 refresh(id);
                 plugin.audit(sender, (fc > 0 ? "gave " : "took ") + Math.abs(fc) + " YC " + (fc > 0 ? "to " : "from ")
                         + name);
-                plugin.sync(() -> sender.sendMessage(name + " now has " + CoinStore.format(now) + "."));
+                plugin.sync(() -> sender.sendMessage(name + " a maintenant " + CoinStore.format(now) + "."));
             } catch (SQLException e) {
                 plugin.sync(() -> sender.sendMessage("Database error: " + e.getMessage()));
             }

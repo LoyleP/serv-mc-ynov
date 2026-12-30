@@ -5,6 +5,10 @@ api-version: "26.3"
 softdepend: [WorldEdit]
 description: Campus selection in the lobby and campus spawn zones in the shared survival world.
 commands:
+  admin:
+    description: The operators' menu, every admin command as links in the chat (moderators get players and reports).
+    usage: /admin [chemin]
+    permission: ynov.mod
   campus:
     description: Open the campus menu (lobby) or manage campuses (admin).
     usage: /campus [coins <player> <+n|-n> | territories <generate [seed]|list|here|add <campus> [x1 z1 x2 z2]|cancel|remove> | setlobby | mark <id|all> [here] | setspawn <id> | onboarding <reset <player>|contour [retirer]> | podium <set|remove> <1|2|3> | portail <miam|blackjack|roulette|echecs|billard|bientot> [titre] | portail retirer | camera <miam|blackjack|roulette|echecs|billard|grand|retirer|test [stop]|stats> | lampes <on|off> | casino <place <bet>|remove|list> | shop <tp|vendor|open|board|setspawn|remove|reload> | set <player> <id> | verify <player> | unverify <player> | points <id> <n> [reason] | board | reload]
@@ -65,6 +69,9 @@ commands:
     description: Get the campus territories map again.
     usage: /carte
     aliases: [map]
+  airtag:
+    description: The animals you put an Airtag on.
+    usage: /airtag
   sethome:
     description: Save this place as a home (3 max).
     usage: /sethome [name]

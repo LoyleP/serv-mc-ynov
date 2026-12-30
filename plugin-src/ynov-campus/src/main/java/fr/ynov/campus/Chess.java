@@ -70,6 +70,7 @@ final class Chess extends CasinoGame implements Listener {
     private static final double CELL = 0.6, HALF = 4 * CELL;
     private static final double SIZE = 1.75;                     // of the pieces, compared to the shapes below
     private static final double EDGE = 3;                        // from the middle of the table to the players' edge
+    private static final int BOARD_LIGHT = 13;                   // of the board and the pieces: brighter, shaders would turn them into white
     private static final double BOARD = 0.03;                    // height of the squares over the cloth
     private static final double SIDE = 2.7, SIDE_WIDTH = 1.55;   // what lies on each side of the board
     private static final double TRAY = 0.95;                     // size of the pieces taken
@@ -82,19 +83,28 @@ final class Chess extends CasinoGame implements Listener {
 
     private enum Button { EASY, MEDIUM, HARD, INVITE, LEAVE, DRAW, UNDO, RESIGN, AGAIN, QUEEN, ROOK, BISHOP, KNIGHT }
 
-    /** Boxes from the middle of the square: x, bottom, z, width, height, depth, colour (0 body, 1 trim, 2 gold), then turns around y and x. */
-    private static final double[][][] SHAPES = {null, {
-        {0, 0, 0, 0.24, 0.05, 0.24, 1}, {0, 0.05, 0, 0.13, 0.09, 0.13, 0}, {0, 0.14, 0, 0.17, 0.13, 0.17, 0}}, {
-        {0, 0, 0, 0.28, 0.05, 0.28, 1}, {0, 0.05, -0.05, 0.14, 0.23, 0.15, 0, 0, 14}, {0, 0.23, 0.04, 0.13, 0.12, 0.27, 0, 0, 14},
-        {0.045, 0.34, -0.06, 0.035, 0.07, 0.05, 1}, {-0.045, 0.34, -0.06, 0.035, 0.07, 0.05, 1}}, {
-        {0, 0, 0, 0.28, 0.05, 0.28, 1}, {0, 0.05, 0, 0.13, 0.18, 0.13, 0}, {0, 0.21, 0, 0.17, 0.14, 0.17, 0, 45}, {0, 0.35, 0, 0.07, 0.06, 0.07, 1}}, {
-        {0, 0, 0, 0.28, 0.05, 0.28, 1}, {0, 0.05, 0, 0.19, 0.19, 0.19, 0}, {0, 0.24, 0, 0.27, 0.05, 0.27, 0},
-        {0.095, 0.29, 0.095, 0.08, 0.07, 0.08, 1}, {-0.095, 0.29, 0.095, 0.08, 0.07, 0.08, 1},
-        {0.095, 0.29, -0.095, 0.08, 0.07, 0.08, 1}, {-0.095, 0.29, -0.095, 0.08, 0.07, 0.08, 1}}, {
-        {0, 0, 0, 0.3, 0.05, 0.3, 1}, {0, 0.05, 0, 0.17, 0.27, 0.17, 0}, {0, 0.32, 0, 0.26, 0.06, 0.26, 0, 45}, {0, 0.38, 0, 0.12, 0.09, 0.12, 2}}, {
-        {0, 0, 0, 0.3, 0.05, 0.3, 1}, {0, 0.05, 0, 0.19, 0.29, 0.19, 0}, {0, 0.34, 0, 0.25, 0.06, 0.25, 0},
-        {0, 0.4, 0, 0.05, 0.17, 0.05, 2}, {0, 0.46, 0, 0.15, 0.05, 0.05, 2}}};
-    private static final double[] HIGH = {0, 0.27, 0.4, 0.4, 0.36, 0.44, 0.44};
+    /**
+     * Boxes from the middle of the square: x, bottom, z, width, height, depth, colour (0 body, 1 trim, 2 gold, 3 the opposite of
+     * the body, for the details), then turns around y, x and z. The front is towards positive z.
+     */
+    private static final double[][][] SHAPES = {null, { // pawn: a small round head
+        {0, 0, 0, 0.25, 0.05, 0.25, 1}, {0, 0.05, 0, 0.1, 0.1, 0.1, 0}, {0, 0.13, 0, 0.17, 0.025, 0.17, 1},
+        {0, 0.155, 0, 0.115, 0.14, 0.115, 0}, {0, 0.175, 0, 0.16, 0.095, 0.105, 0}, {0, 0.175, 0, 0.105, 0.095, 0.16, 0}}, { // knight: a horse's head, with its mane
+        {0, 0, 0, 0.3, 0.05, 0.3, 1}, {0, 0.05, -0.01, 0.17, 0.04, 0.22, 0}, {0, 0.07, -0.07, 0.11, 0.3, 0.13, 0, 0, 10},
+        {0, 0.33, -0.02, 0.115, 0.12, 0.17, 0, 0, 15}, {0, 0.29, 0.1, 0.095, 0.085, 0.17, 0, 0, 25}, {0, 0.1, -0.14, 0.05, 0.36, 0.045, 3, 0, 10},
+        {0.035, 0.43, -0.04, 0.035, 0.08, 0.04, 0}, {-0.035, 0.43, -0.04, 0.035, 0.08, 0.04, 0}, {0, 0.385, 0.035, 0.125, 0.03, 0.03, 3}}, { // bishop: a pointed hat with its slit
+        {0, 0, 0, 0.28, 0.05, 0.28, 1}, {0, 0.05, 0, 0.12, 0.2, 0.12, 0}, {0, 0.25, 0, 0.2, 0.025, 0.2, 1}, {0, 0.275, 0, 0.16, 0.13, 0.16, 0, 45},
+        {0, 0.405, 0, 0.1, 0.05, 0.1, 0, 45}, {0, 0.455, 0, 0.05, 0.05, 0.05, 1}, {0.03, 0.31, 0, 0.03, 0.13, 0.19, 3, 0, 0, -35}}, { // rook: a tower
+        {0, 0, 0, 0.3, 0.05, 0.3, 1}, {0, 0.05, 0, 0.2, 0.2, 0.2, 0}, {0, 0.25, 0, 0.29, 0.05, 0.29, 0}, {0, 0.3, 0, 0.17, 0.006, 0.17, 3},
+        {0.1, 0.3, 0.1, 0.09, 0.08, 0.09, 0}, {-0.1, 0.3, 0.1, 0.09, 0.08, 0.09, 0},
+        {0.1, 0.3, -0.1, 0.09, 0.08, 0.09, 0}, {-0.1, 0.3, -0.1, 0.09, 0.08, 0.09, 0}}, { // queen: a crown with points
+        {0, 0, 0, 0.31, 0.05, 0.31, 1}, {0, 0.05, 0, 0.14, 0.32, 0.14, 0}, {0, 0.34, 0, 0.2, 0.03, 0.2, 1}, {0, 0.37, 0, 0.23, 0.07, 0.23, 0},
+        {0.095, 0.44, 0.095, 0.045, 0.08, 0.045, 2}, {-0.095, 0.44, 0.095, 0.045, 0.08, 0.045, 2}, {0.095, 0.44, -0.095, 0.045, 0.08, 0.045, 2},
+        {-0.095, 0.44, -0.095, 0.045, 0.08, 0.045, 2}, {0, 0.44, 0, 0.09, 0.09, 0.09, 2, 45}}, { // king: the tallest, with a cross
+        {0, 0, 0, 0.32, 0.05, 0.32, 1}, {0, 0.05, 0, 0.16, 0.36, 0.16, 0}, {0, 0.38, 0, 0.22, 0.03, 0.22, 1}, {0, 0.41, 0, 0.2, 0.08, 0.2, 0},
+        {0, 0.49, 0, 0.055, 0.2, 0.055, 2}, {0, 0.565, 0, 0.17, 0.055, 0.055, 2}}};
+    private static final double[] HIGH = {0, 0.27, 0.45, 0.46, 0.38, 0.5, 0.58};
+    private static final double ASIDE = 80; // the knights stand turned, to be seen from the side
 
     private static final class Piece {
         final int kind;
@@ -490,8 +500,11 @@ final class Chess extends CasinoGame implements Listener {
         for (int i = 0; i < 9; i++) for (int side = 0; side < 2; side++) for (int n = 0; n < 2; n++) all.add(flat(t, side, i - 4.5, -(n + 1) * (EDGE + 0.12) / 2, -0.44, 1, (EDGE + 0.12) / 2, 0.4, wood));
         all.add(flat(t, 0, -4.45, -EDGE - 0.08, -0.02, 8.9, 2 * EDGE + 0.16, 0.02, green));
         all.add(flat(t, 0, -HALF - 0.2, -HALF - 0.2, 0, 2 * HALF + 0.4, 2 * HALF + 0.4, 0.02, wood));
-        all.add(flat(t, 0, -HALF, -HALF, 0.02, 2 * HALF, 2 * HALF, 0.006, Material.SMOOTH_SANDSTONE));
-        for (int s = 0; s < 64; s++) if ((s % 8 + s / 8) % 2 == 0) all.add(flat(t, 0, (s % 8 - 4) * CELL, (s / 8 - 4) * CELL, 0.026, CELL, CELL, 0.004, green));
+        List<BlockDisplay> board = new ArrayList<>();
+        board.add(flat(t, 0, -HALF, -HALF, 0.02, 2 * HALF, 2 * HALF, 0.006, Material.STRIPPED_BIRCH_WOOD));
+        for (int s = 0; s < 64; s++) if ((s % 8 + s / 8) % 2 == 0) board.add(flat(t, 0, (s % 8 - 4) * CELL, (s / 8 - 4) * CELL, 0.026, CELL, CELL, 0.004, green));
+        for (BlockDisplay d : board) d.setBrightness(new Display.Brightness(BOARD_LIGHT, 0));
+        all.addAll(board);
         for (Seat s : t.seats) {
             int side = s.side;
             // on the left the two players and their clocks, on the right the pieces taken
@@ -591,16 +604,22 @@ final class Chess extends CasinoGame implements Listener {
     private Piece piece(Table t, int kind, Location at, double size) {
         Piece p = new Piece(kind);
         for (double[] b : SHAPES[Math.abs(kind)]) {
-            Material m = b[6] == 2 ? Material.GOLD_BLOCK : kind > 0 ? b[6] == 0 ? Material.SNOW_BLOCK : Material.WHITE_CONCRETE
-                    : b[6] == 0 ? Material.GRAY_CONCRETE : Material.BLACK_CONCRETE;
-            Quaternionf q = new Quaternionf();
+            boolean light = kind > 0 != (b[6] == 3);
+            Material m = b[6] == 2 ? Material.GOLD_BLOCK : b[6] == 1 ? light ? Material.LIGHT_GRAY_CONCRETE : Material.BLACK_CONCRETE
+                    : light ? Material.WHITE_CONCRETE : b[6] == 3 ? Material.BLACK_CONCRETE : Material.GRAY_CONCRETE; // black all over, nothing would show
+            Quaternionf all = new Quaternionf(), q = new Quaternionf();
+            if (Math.abs(kind) == ChessRules.KNIGHT) all.rotateY((float) Math.toRadians(ASIDE));
             if (b.length > 7) q.rotateY((float) Math.toRadians(b[7]));
             if (b.length > 8) q.rotateX((float) Math.toRadians(b[8]));
+            if (b.length > 9) q.rotateZ((float) Math.toRadians(b[9]));
             Vector3f corner = q.transform(new Vector3f((float) (-b[3] / 2), 0, (float) (-b[5] / 2))).add((float) b[0], (float) b[1], (float) b[2]);
+            all.transform(corner);
+            q.premul(all);
             Transformation shape = new Transformation(corner, q, new Vector3f((float) b[3], (float) b[4], (float) b[5]), new Quaternionf());
             p.rest.add(shape);
             p.parts.add(spawn(at, BlockDisplay.class, e -> {
                 e.setBlock(m.createBlockData());
+                e.setBrightness(new Display.Brightness(BOARD_LIGHT, 0));
                 e.setTransformation(scaled(shape, size));
             }));
         }
@@ -997,7 +1016,7 @@ final class Chess extends CasinoGame implements Listener {
             case HARD, LEAVE, RESIGN -> Material.RED_CONCRETE;
             case INVITE, DRAW, UNDO -> Material.LIGHT_BLUE_CONCRETE;
             case AGAIN -> Material.LIME_CONCRETE;
-            case QUEEN, ROOK, BISHOP, KNIGHT -> Material.BROWN_CONCRETE;
+            case QUEEN, ROOK, BISHOP, KNIGHT -> Material.BLUE_CONCRETE;
         };
     }
 

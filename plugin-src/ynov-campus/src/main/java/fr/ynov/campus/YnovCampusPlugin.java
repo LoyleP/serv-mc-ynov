@@ -94,6 +94,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private GameCamera camera;
     private SpawnLights lamps;
     private OpCape cape;
+    private AdminMenu adminMenu;
     private BuildCarry buildCarry;
     private boolean lobbyMode;
     private boolean singleMode; // one server: the lobby is an area of the survival world
@@ -124,6 +125,9 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private CampusEvents events;
     private Quests quests;
     private Afk afk;
+    /** Null when chest-guard is off. */
+    private ChestGuard chests;
+    private Airtags airtags;
     /** Null when player-stats is off. */
     private volatile PlayStats playStats;
     /** Null when no webhook is configured, and always on the lobby (nothing to relay there). */
@@ -155,13 +159,14 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         if (!lobbyMode) {
             territories = new Territories(this);
+            new GroundClear(this);
             onboarding = new Onboarding(this);
             getServer().getPluginManager().registerEvents(territories, this);
             getCommand("carte").setExecutor(territories);
         }
         getServer().getPluginManager().registerEvents(new Protection(this), this);
         getServer().getPluginManager().registerEvents(new ServerGuard(this), this);
-        if (!lobbyMode && getConfig().getBoolean("chest-guard", true)) getServer().getPluginManager().registerEvents(new ChestGuard(this), this);
+        if (!lobbyMode && getConfig().getBoolean("chest-guard", true)) getServer().getPluginManager().registerEvents(chests = new ChestGuard(this), this);
         afk = new Afk(this);
         getServer().getPluginManager().registerEvents(afk, this);
         getCommand("afk").setExecutor(afk);
@@ -173,6 +178,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 getCommand(c).setExecutor(moderation);
             }
             moderation.start();
+            adminMenu = new AdminMenu(this, moderation.store());
+            getCommand("admin").setExecutor(adminMenu);
             CoinStore coinStore = new CoinStore(this::store);
             coins = new Coins(this, coinStore);
             getServer().getPluginManager().registerEvents(coins, this);
@@ -184,6 +191,13 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             getCommand("visit").setExecutor(travel);
             getCommand("visit").setTabCompleter(travel);
             if (!lobbyMode) {
+                try {
+                    airtags = new Airtags(this, coinStore, territories);
+                    getServer().getPluginManager().registerEvents(airtags, this);
+                    getCommand("airtag").setExecutor(airtags);
+                } catch (SQLException e) {
+                    getLogger().warning("Airtags disabled: " + e.getMessage());
+                }
                 shop = new Shop(this, coinStore, travel);
                 getServer().getPluginManager().registerEvents(shop, this);
                 podium = new Podium(this, coinStore);
@@ -301,6 +315,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         if (board != null) board.remove();
+        if (chests != null) chests.stop();
+        if (airtags != null && store != null) airtags.stop();
         if (playStats != null && store != null) playStats.stop();
         if (ledger != null && store != null) flushPoints();
         if (events != null && store != null) events.stop();
@@ -636,6 +652,22 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 || chess != null && chess.playing(p) || snacks != null && snacks.playing(p) || pool != null && pool.playing(p);
     }
 
+    AdminMenu adminMenu() {
+        return adminMenu;
+    }
+
+    CampusEvents events() {
+        return events;
+    }
+
+    SlotMachines slots() {
+        return slots;
+    }
+
+    Shop shop() {
+        return shop;
+    }
+
     Pool pool() {
         return pool;
     }
@@ -683,6 +715,11 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
     private String text(String key) {
         String s = getConfig().getString("messages." + key);
         return s != null ? s : key;
+    }
+
+    /** The Airtags, or null. */
+    Airtags airtags() {
+        return airtags;
     }
 
     Component msg(String key) {
@@ -1147,7 +1184,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             });
             return;
         }
-        if (args.length > 1) {
+        if (args.length > 1 && !args[1].equalsIgnoreCase("list")) {
             sender.sendMessage(msg("season-usage"));
             return;
         }
@@ -1161,7 +1198,6 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                         sender.sendMessage(msg("season-line", "season", s.season(), "points", String.valueOf(s.points()),
                                 "players", String.valueOf(s.players())));
                     }
-                    sender.sendMessage(msg("season-usage"));
                 });
             } catch (SQLException e) {
                 getLogger().warning("Seasons not listed: " + e.getMessage());
@@ -1477,7 +1513,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
      * Same search as findLand, for a small pad, without freezing the server: the chunks of each search ring are loaded
      * (or generated) in the background first, then checked on the main thread. Calls {@code done} with null if none.
      */
-    private void findPadLandAsync(World world, int rx, int rz, int r, java.util.function.Consumer<int[]> done) {
+    void findPadLandAsync(World world, int rx, int rz, int r, java.util.function.Consumer<int[]> done) {
         if (r > getConfig().getInt("zone-search-radius", 800)) {
             done.accept(null);
             return;
@@ -1563,7 +1599,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 try {
                     spawns.save(spawnsFile);
                     audit(sender, "marked the spawn of " + campus.id() + " at " + land[0] + " " + land[2] + " " + land[1]);
-                    sender.sendMessage("Marked " + campus.id() + " at x " + land[0] + ", y " + land[2] + ", z " + land[1] + ".");
+                    sender.sendMessage("Repère de " + campus.id() + " posé en x " + land[0] + ", y " + land[2] + ", z " + land[1] + ".");
                 } catch (IOException e) {
                     sender.sendMessage("Could not save spawns.yml: " + e.getMessage());
                 }
@@ -1581,7 +1617,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
 
     private void markAll(CommandSender sender, int i) {
         if (i >= campuses.size()) {
-            sender.sendMessage("All campus pads done.");
+            sender.sendMessage("Tous les repères sont posés.");
             return;
         }
         markZone(sender, campuses.get(i), null, () -> markAll(sender, i + 1));
@@ -1624,6 +1660,33 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
         } catch (Exception e) {
             getLogger().warning("Paste failed: " + e);
             sender.sendMessage("Paste failed: " + e.getMessage());
+        }
+    }
+
+    /** Everything spawns.yml says about where a campus arrives: "spawns.x", "zones.y"... */
+    java.util.Map<String, Object> arrival(String campus) {
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        for (String kind : new String[] {"spawns", "zones"}) {
+            org.bukkit.configuration.ConfigurationSection s = spawns.getConfigurationSection(kind + "." + campus);
+            if (s != null) for (String k : s.getKeys(false)) out.put(kind + "." + k, s.get(k));
+        }
+        return out;
+    }
+
+    /** Replaces it, with the same keys. False if it could not be saved. */
+    boolean arrival(String campus, java.util.Map<String, Object> values) {
+        spawns.set("spawns." + campus, null);
+        spawns.set("zones." + campus, null);
+        values.forEach((k, v) -> {
+            int dot = k.indexOf('.');
+            if (dot > 0) spawns.set(k.substring(0, dot) + "." + campus + k.substring(dot), v);
+        });
+        try {
+            spawns.save(spawnsFile);
+            return true;
+        } catch (IOException e) {
+            getLogger().warning("spawns.yml not saved: " + e.getMessage());
+            return false;
         }
     }
 
@@ -1795,10 +1858,11 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
             sender.sendMessage(Component.text("No permission."));
             return true;
         }
+        if (args.length == 1 && sender instanceof Player p && adminMenu.open(p, args[0])) return true;
         switch (args[0].toLowerCase()) {
             case "reload" -> {
                 audit(sender, "reloaded the configuration");
-                sender.sendMessage(load() ? "Reloaded." : "Reload failed, see console.");
+                sender.sendMessage(load() ? "Configuration relue." : "Échec : vois la console.");
             }
             case "setspawn" -> {
                 if (!(sender instanceof Player player) || args.length < 2 || campus(args[1]) == null) {
@@ -1815,7 +1879,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                     spawns.save(spawnsFile);
                     audit(sender, "set the spawn of " + args[1] + " at " + l.getBlockX() + " " + l.getBlockY() + " "
                             + l.getBlockZ());
-                    sender.sendMessage("Spawn of " + args[1] + " saved.");
+                    sender.sendMessage("Point d'arrivée de " + campus(args[1]).name() + " enregistré.");
                 } catch (IOException e) {
                     sender.sendMessage("Could not save spawns.yml: " + e.getMessage());
                 }
@@ -1841,8 +1905,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                         store.setCampus(target.getUniqueId(), target.getName(), c.id(), true);
                         campusOf.put(target.getUniqueId(), c.id());
                         audit(sender, "moved " + target.getName() + " (" + target.getUniqueId() + ") to " + c.id());
-                        sync(() -> sender.sendMessage(target.getName() + " is now in " + c.name()
-                                + ". They respawn in the zone on next survival join."));
+                        sync(() -> sender.sendMessage(target.getName() + " est maintenant à " + c.name() + "."));
                     } catch (SQLException e) {
                         sync(() -> sender.sendMessage("Database error: " + e.getMessage()));
                     }
@@ -1895,7 +1958,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                             toLobby(target);
                             giveCompass(target);
                             openMenu(target);
-                            sender.sendMessage("Onboarding restarted for " + target.getName() + ".");
+                            sender.sendMessage(target.getName() + " recommence l'arrivée.");
                         });
                     } catch (SQLException ex) {
                         sync(() -> sender.sendMessage("Database error: " + ex.getMessage()));
@@ -1926,7 +1989,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                         store.addPoints(season, Map.of(new PointsLedger.Key(CampusStore.EVENT, "[event]", c.id()), fa));
                         audit(sender, (fa > 0 ? "gave " : "removed ") + Math.abs(fa) + " points to " + c.id()
                                 + " (" + reason + ")");
-                        sync(() -> sender.sendMessage(Math.abs(fa) + " points " + (fa > 0 ? "given to " : "removed from ")
+                        sync(() -> sender.sendMessage(Math.abs(fa) + " points " + (fa > 0 ? "donnés à " : "retirés à ")
                                 + c.name() + "."));
                     } catch (SQLException e) {
                         sync(() -> sender.sendMessage("Database error: " + e.getMessage()));
@@ -1954,8 +2017,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 }
                 placePad(l.getWorld(), l.getBlockX(), l.getBlockY() - 1, l.getBlockZ());
                 audit(sender, "set the lobby at " + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ());
-                sender.sendMessage("Lobby set here (red pad). Protected within " + getConfig().getInt("lobby-radius", 16)
-                        + " blocks.");
+                sender.sendMessage("Le hub est maintenant ici, protégé sur " + getConfig().getInt("lobby-radius", 16) + " blocs.");
             }
             case "territories" -> {
                 if (territories == null) sender.sendMessage("Territories only exist on the survival world.");
@@ -2004,7 +2066,7 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                 board = null;
                 refreshBoard();
                 audit(sender, "placed the ranking board at " + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ());
-                sender.sendMessage("Ranking board placed. It refreshes every minute.");
+                sender.sendMessage("Classement posé ici. Il se met à jour chaque minute.");
             }
             case "verify", "unverify" -> {
                 Player target = args.length < 2 ? null : Bukkit.getPlayerExact(args[1]);
@@ -2024,8 +2086,8 @@ public final class YnovCampusPlugin extends JavaPlugin implements Listener {
                             audit(sender, (add ? "verified " : "unverified ") + target.getName() + " (" + id + ")");
                         }
                         sync(() -> sender.sendMessage(target.getName() + (done
-                                ? (add ? " is now verified." : " is no longer verified; their address is free again.")
-                                : " was not verified.")));
+                                ? (add ? " est maintenant vérifié." : " n'est plus vérifié ; son adresse est de nouveau libre.")
+                                : " n'était pas vérifié.")));
                     } catch (SQLException e) {
                         sync(() -> sender.sendMessage("Database error: " + e.getMessage()));
                     }

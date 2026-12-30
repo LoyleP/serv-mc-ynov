@@ -123,6 +123,10 @@ final class SlotMachines implements Listener {
         Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, this::loadJackpot, 20L, 600L);
     }
 
+    List<Long> bets() {
+        return bets;
+    }
+
     // ---- admin
 
     /** /campus casino place <bet> | remove | list. */
@@ -144,7 +148,7 @@ final class SlotMachines implements Listener {
                 org.bukkit.util.RayTraceResult hit = p.rayTraceBlocks(8);
                 org.bukkit.block.BlockFace face = hit == null ? null : hit.getHitBlockFace();
                 if (hit == null || hit.getHitBlock() == null || face == null || face.getModY() != 0) {
-                    sender.sendMessage("Look at the front face of the middle block of your machine's screen (within 8 blocks).");
+                    sender.sendMessage("Regarde de face le bloc du milieu de l'écran de la machine, à moins de 8 blocs.");
                     return;
                 }
                 Vector out = face.getDirection();
@@ -157,8 +161,7 @@ final class SlotMachines implements Listener {
                 data.set("machines." + id + ".bet", bet);
                 save();
                 keepAlive();
-                sender.sendMessage("Slot machine ready (" + bet + " YC per spin). Players click the reels, or any lever or "
-                        + "button you built within 3 blocks. /campus casino remove near it to undo.");
+                sender.sendMessage("Machine prête (" + bet + " YC par partie). On joue en cliquant sur les rouleaux, ou sur un levier ou un bouton à moins de 3 blocs.");
             }
             case "remove" -> {
                 if (!(sender instanceof Player p)) return;
@@ -173,19 +176,19 @@ final class SlotMachines implements Listener {
                     }
                 }
                 if (best == null) {
-                    sender.sendMessage("No slot machine within 5 blocks.");
+                    sender.sendMessage("Pas de machine à moins de 5 blocs.");
                     return;
                 }
                 clear(best);
                 machines.remove(best.id);
                 data.set("machines." + best.id, null);
                 save();
-                sender.sendMessage("Slot machine removed.");
+                sender.sendMessage("Machine retirée.");
             }
             case "list" -> {
-                sender.sendMessage(machines.size() + " slot machine(s). Jackpot: " + CoinStore.format(jackpot) + ".");
+                sender.sendMessage(machines.size() + " machine(s). Cagnotte : " + CoinStore.format(jackpot) + ".");
                 for (Machine m : machines.values()) {
-                    sender.sendMessage("- " + m.bet + " YC at " + m.base.getBlockX() + " " + m.base.getBlockY() + " "
+                    sender.sendMessage("- " + m.bet + " YC en " + m.base.getBlockX() + " " + m.base.getBlockY() + " "
                             + m.base.getBlockZ());
                 }
             }

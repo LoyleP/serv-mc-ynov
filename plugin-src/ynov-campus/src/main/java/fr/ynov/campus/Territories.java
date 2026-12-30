@@ -62,6 +62,8 @@ final class Territories implements Listener, CommandExecutor {
     private volatile Map<String, int[]> centers = Map.of();
     /** Land added by hand: /campus territories add. */
     private volatile List<TerritoryLayout.Area> areas = List.of();
+    /** Campuses moved one by one, whose old place is kept in territories.yml. */
+    private final Set<String> moved = new HashSet<>();
     private MapView view;
     private final Map<UUID, String> lastOwner = new HashMap<>();
 
@@ -118,7 +120,7 @@ final class Territories implements Listener, CommandExecutor {
             }
             Set<Long> before = seen.putIfAbsent(id, s);
             if (before != null) before.addAll(s);
-            drawn.remove(id);
+            redraw(id);
         });
     }
 
@@ -157,7 +159,7 @@ final class Territories implements Listener, CommandExecutor {
         }
         if (added) {
             unsaved.add(p.getUniqueId());
-            drawn.remove(p.getUniqueId());
+            redraw(p.getUniqueId());
         }
     }
 
@@ -198,14 +200,14 @@ final class Territories implements Listener, CommandExecutor {
         centers = Map.copyOf(out);
         List<TerritoryLayout.Area> added = new ArrayList<>();
         for (String line : y.getStringList("areas")) {
-            try {
-                String[] a = line.split(" ");
-                added.add(TerritoryLayout.Area.of(a[0], Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4])));
-            } catch (RuntimeException e) {
-                plugin.getLogger().warning("territories.yml, area not understood: " + line);
-            }
+            TerritoryLayout.Area a = area(line);
+            if (a != null) added.add(a);
+            else plugin.getLogger().warning("territories.yml, area not understood: " + line);
         }
         areas = List.copyOf(added);
+        ConfigurationSection before = y.getConfigurationSection("previous");
+        moved.clear();
+        if (before != null) moved.addAll(before.getKeys(false));
         computeTerrain();
         World w = Bukkit.getWorld(world());
         if (y.isInt("map-id")) view = Bukkit.getMap(y.getInt("map-id"));
@@ -213,11 +215,20 @@ final class Territories implements Listener, CommandExecutor {
         if (view != null) {
             new ArrayList<>(view.getRenderers()).forEach(view::removeRenderer);
             view.setTrackingPosition(false);
-            view.addRenderer(new Renderer());
+            view.addRenderer(new Renderer(null));
             if (!y.isInt("map-id") || y.getInt("map-id") != view.getId()) {
                 y.set("map-id", view.getId());
                 save(y);
             }
+        }
+    }
+
+    private static TerritoryLayout.Area area(String line) {
+        try {
+            String[] a = line.split(" ");
+            return TerritoryLayout.Area.of(a[0], Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]), Integer.parseInt(a[4]));
+        } catch (RuntimeException e) {
+            return null;
         }
     }
 
@@ -238,28 +249,194 @@ final class Territories implements Listener, CommandExecutor {
         switch (sub) {
             case "generate" -> generate(sender, args.length > 2 ? parseSeed(args[2]) : System.nanoTime());
             case "list" -> {
-                if (centers.isEmpty()) sender.sendMessage("No territories yet: /campus territories generate");
+                if (centers.isEmpty()) sender.sendMessage("Aucun territoire pour l'instant.");
                 int half = rules.size() / 2;
                 for (Map.Entry<String, int[]> e : centers.entrySet()) {
                     int[] c = e.getValue();
-                    sender.sendMessage("- " + e.getKey() + ": centre " + c[0] + " " + c[1] + "  (x " + (c[0] - half)
+                    sender.sendMessage("- " + e.getKey() + " : centre " + c[0] + " " + c[1] + "  (x " + (c[0] - half)
                             + ".." + (c[0] + half) + ", z " + (c[1] - half) + ".." + (c[1] + half) + ")"
-                            + (fixed.containsKey(e.getKey()) ? "  [fixed]" : ""));
+                            + (java.util.Arrays.equals(fixed.get(e.getKey()), c) ? "  [fixe]" : ""));
                 }
-                for (TerritoryLayout.Area a : areas) sender.sendMessage("- " + a.campus() + ", added: " + describe(a));
+                for (TerritoryLayout.Area a : areas) sender.sendMessage("- " + a.campus() + ", ajouté : " + describe(a));
             }
             case "here" -> {
                 if (!(sender instanceof Player p)) return;
                 String o = ownerAt(p.getLocation());
-                sender.sendMessage(o == null ? "Free land here." : "Territory of " + o + ".");
+                sender.sendMessage(o == null ? "Terrain libre ici." : "Territoire de " + o + ".");
             }
             case "add" -> add(sender, args);
             case "remove" -> remove(sender);
+            case "move" -> move(sender, args);
             case "cancel" -> {
-                if (sender instanceof Player p && corners.remove(p.getUniqueId()) != null) p.sendMessage("Cancelled, nothing was added.");
+                if (sender instanceof Player p && corners.remove(p.getUniqueId()) != null) p.sendMessage("Abandonné, rien n'a été ajouté.");
             }
-            default -> sender.sendMessage("Usage: /campus territories <generate [seed] | list | here | add <campus> [x1 z1 x2 z2] | cancel | remove>");
+            default -> sender.sendMessage("Usage: /campus territories <generate [seed] | list | here | add <campus> [x1 z1 x2 z2] | cancel | remove | move <campus> <here|random|back>>");
         }
+    }
+
+    // ---- moving one campus
+
+    private boolean searching;
+
+    /** True if this campus has moved and can go back to where it was. */
+    boolean moved(String campus) {
+        return moved.contains(campus);
+    }
+
+    private void move(CommandSender sender, String[] args) {
+        Campus c = args.length < 4 ? null : plugin.campus(args[2].toLowerCase(Locale.ROOT));
+        World w = Bukkit.getWorld(world());
+        if (c == null || w == null || !centers.containsKey(c.id())) {
+            sender.sendMessage("Utilise : /campus territories move <campus> <here|random|back>");
+            return;
+        }
+        switch (args[3].toLowerCase(Locale.ROOT)) {
+            case "here" -> moveHere(sender, c);
+            case "random" -> moveRandom(sender, c, w);
+            case "back" -> {
+                ConfigurationSection s = YamlConfiguration.loadConfiguration(file).getConfigurationSection("previous." + c.id());
+                if (s == null) {
+                    sender.sendMessage("Le territoire de " + c.name() + " n'a pas été déplacé.");
+                    return;
+                }
+                ConfigurationSection a = s.getConfigurationSection("arrival");
+                List<TerritoryLayout.Area> own = s.getStringList("areas").stream().map(Territories::area).filter(java.util.Objects::nonNull).toList();
+                for (TerritoryLayout.Area o : own) {
+                    String clash = TerritoryLayout.clash(centers, areas, rules, o);
+                    if (clash != null && !clash.isEmpty()) {
+                        sender.sendMessage("Refusé : son ancien terrain ajouté est maintenant à " + clash + ".");
+                        return;
+                    }
+                }
+                moveTo(sender, c, s.getInt("x"), s.getInt("z"), own, a == null ? Map.of() : a.getValues(true));
+            }
+            default -> sender.sendMessage("Utilise : /campus territories move <campus> <here|random|back>");
+        }
+    }
+
+    private void moveHere(CommandSender sender, Campus c) {
+        if (!(sender instanceof Player p) || !p.getWorld().getName().equals(world())) {
+            sender.sendMessage("Les territoires n'existent que dans le monde principal.");
+            return;
+        }
+        Location l = p.getLocation();
+        if (!l.clone().subtract(0, 0.2, 0).getBlock().isSolid()) {
+            p.sendMessage("Pose-toi d'abord sur la terre ferme : les joueurs arriveront là où tu es.");
+            return;
+        }
+        long dx = l.getBlockX() - rules.hubX(), dz = l.getBlockZ() - rules.hubZ();
+        if (dx * dx + dz * dz <= (long) rules.hubFree() * rules.hubFree() || onLobby(l.getBlockX(), l.getBlockZ())) {
+            p.sendMessage("Refusé : trop près du hub.");
+            return;
+        }
+        moveTo(p, c, l.getBlockX(), l.getBlockZ(), List.of(), arrival(l.getX(), l.getY(), l.getZ(), l.getYaw()));
+    }
+
+    /** Several places are drawn, and the one where players have been the least wins. */
+    private void moveRandom(CommandSender sender, Campus c, World w) {
+        if (searching) {
+            sender.sendMessage("Une recherche est déjà en cours.");
+            return;
+        }
+        searching = true;
+        sender.sendMessage("Recherche d'un nouvel endroit pour " + c.name() + "...");
+        Map<String, int[]> others = new LinkedHashMap<>(centers);
+        others.put("!old", others.remove(c.id())); // far from the old place too
+        List<TerritoryLayout.Area> land = areas;
+        long seed = System.nanoTime();
+        plugin.async(() -> {
+            List<int[]> found = new ArrayList<>();
+            try {
+                for (int i = 0; i < 6; i++) {
+                    int[] at = TerritoryLayout.place(List.of(c.id()), others, seed + i, rules, (x, z) -> isLand(w, x, z)).get(c.id());
+                    if (at != null && TerritoryLayout.taken(centers, land, rules, c.id(), at[0], at[1]) == null) found.add(at);
+                }
+            } finally {
+                plugin.sync(() -> {
+                    found.removeIf(at -> onLobby(at[0], at[1]));
+                    Map<int[], Integer> visited = new java.util.IdentityHashMap<>();
+                    for (int[] at : found) visited.put(at, visited(w, at));
+                    found.sort(java.util.Comparator.comparing(visited::get));
+                    settle(sender, c, w, found, 0);
+                });
+            }
+        });
+    }
+
+    /** How many of 49 points of this square have already been generated. */
+    private int visited(World w, int[] at) {
+        int n = 0, step = rules.size() / 7;
+        for (int i = -3; i <= 3; i++) for (int j = -3; j <= 3; j++) if (w.isChunkGenerated((at[0] + i * step) >> 4, (at[1] + j * step) >> 4)) n++;
+        return n;
+    }
+
+    private void settle(CommandSender sender, Campus c, World w, List<int[]> found, int i) {
+        if (i >= found.size()) {
+            searching = false;
+            sender.sendMessage("Aucun endroit trouvé pour " + c.name() + ". Rien n'a changé, tu peux réessayer.");
+            return;
+        }
+        int[] at = found.get(i);
+        plugin.findPadLandAsync(w, at[0], at[1], 0, land -> {
+            if (land == null) {
+                settle(sender, c, w, found, i + 1);
+                return;
+            }
+            searching = false;
+            moveTo(sender, c, at[0], at[1], List.of(), arrival(land[0] + 0.5, land[2] + 1, land[1] + 0.5, 0));
+        });
+    }
+
+    private static Map<String, Object> arrival(double x, double y, double z, float yaw) {
+        return Map.of("spawns.x", x, "spawns.y", y, "spawns.z", z, "spawns.yaw", (double) yaw);
+    }
+
+    /** True if a square centred there would cover the hub players arrive in. */
+    private boolean onLobby(int x, int z) {
+        Location hub = plugin.lobbyLocation();
+        if (hub == null || hub.getWorld() == null || !hub.getWorld().getName().equals(world())) return false;
+        int reach = rules.size() / 2 + plugin.getConfig().getInt("lobby-radius", 16);
+        return Math.abs(hub.getBlockX() - x) <= reach && Math.abs(hub.getBlockZ() - z) <= reach;
+    }
+
+    /** Moves the square, its added land and the arrival point together, and keeps the old ones for "back". */
+    private void moveTo(CommandSender sender, Campus c, int x, int z, List<TerritoryLayout.Area> own, Map<String, Object> arrival) {
+        String taken = TerritoryLayout.taken(centers, areas, rules, c.id(), x, z);
+        if (taken != null) {
+            sender.sendMessage("Refusé : ce territoire chevaucherait celui de " + taken + ".");
+            return;
+        }
+        int[] old = centers.get(c.id());
+        YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
+        String before = "previous." + c.id();
+        y.set(before, null);
+        y.set(before + ".x", old[0]);
+        y.set(before + ".z", old[1]);
+        y.set(before + ".areas", areas.stream().filter(a -> a.campus().equals(c.id())).map(TerritoryLayout.Area::toString).toList());
+        plugin.arrival(c.id()).forEach((k, v) -> y.set(before + ".arrival." + k, v));
+        y.set("centers." + c.id() + ".x", x);
+        y.set("centers." + c.id() + ".z", z);
+        List<TerritoryLayout.Area> now = new ArrayList<>(areas);
+        now.removeIf(a -> a.campus().equals(c.id()));
+        now.addAll(own);
+        y.set("areas", now.isEmpty() ? null : now.stream().map(TerritoryLayout.Area::toString).toList());
+        if (!save(y)) {
+            sender.sendMessage("Impossible d'enregistrer territories.yml.");
+            return;
+        }
+        Map<String, int[]> next = new LinkedHashMap<>(centers);
+        next.put(c.id(), new int[] {x, z});
+        centers = Map.copyOf(next);
+        areas = List.copyOf(now);
+        moved.add(c.id());
+        computeTerrain();
+        if (!plugin.arrival(c.id(), arrival)) sender.sendMessage("Attention : le point d'arrivée n'a pas pu être enregistré.");
+        plugin.audit(sender, "moved the territory of " + c.id() + " from " + old[0] + " " + old[1] + " to " + x + " " + z);
+        int half = rules.size() / 2;
+        sender.sendMessage(Component.text("Territoire de " + c.name() + " déplacé : x " + (x - half) + ".." + (x + half) + ", z " + (z - half) + ".." + (z + half)
+                        + ". Les constructions n'ont pas bougé. ", NamedTextColor.GOLD)
+                .append(button("[Aller voir]", NamedTextColor.GREEN, "/visit " + c.id())).append(Component.text(" "))
+                .append(button("[Annuler]", NamedTextColor.RED, "/campus territories move " + c.id() + " back")));
     }
 
     // ---- land added by hand
@@ -274,9 +451,19 @@ final class Territories implements Listener, CommandExecutor {
     private final Map<UUID, Corner> corners = new HashMap<>();
     private final Map<UUID, Shown> shown = new HashMap<>();
 
+    /** The campus this operator has set a first corner for, or null. */
+    String pending(UUID player) {
+        Corner c = corners.get(player);
+        return c == null ? null : c.campus();
+    }
+
+    private static Component button(String label, NamedTextColor color, String command) {
+        return Component.text(label, color).clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand(command));
+    }
+
     private static String describe(TerritoryLayout.Area a) {
         return "x " + a.minX() + ".." + a.maxX() + ", z " + a.minZ() + ".." + a.maxZ()
-                + " (" + ((long) a.maxX() - a.minX() + 1) + " x " + ((long) a.maxZ() - a.minZ() + 1) + " blocks)";
+                + " (" + ((long) a.maxX() - a.minX() + 1) + " x " + ((long) a.maxZ() - a.minZ() + 1) + " blocs)";
     }
 
     /** Once in each of two opposite corners, or with both corners written out. */
@@ -299,7 +486,7 @@ final class Territories implements Listener, CommandExecutor {
             return;
         }
         if (!p.getWorld().getName().equals(world())) {
-            p.sendMessage("Territories only exist in the main world.");
+            p.sendMessage("Les territoires n'existent que dans le monde principal.");
             return;
         }
         Location l = p.getLocation();
@@ -307,7 +494,9 @@ final class Territories implements Listener, CommandExecutor {
         if (first == null || !first.campus().equals(c.id())) {
             corners.put(p.getUniqueId(), new Corner(c.id(), l.getBlockX(), l.getBlockZ()));
             shown.remove(p.getUniqueId());
-            p.sendMessage("First corner set. Go to the opposite corner and type the same command again (/campus territories cancel to stop).");
+            p.sendMessage(Component.text("Premier coin posé pour " + c.name() + ". Va au coin opposé, puis clique ici : ", NamedTextColor.GOLD)
+                    .append(button("[Poser le 2e coin]", NamedTextColor.GREEN, "/campus territories add " + c.id())).append(Component.text(" "))
+                    .append(button("[Abandonner]", NamedTextColor.RED, "/campus territories cancel")));
             return;
         }
         TerritoryLayout.Area a = TerritoryLayout.Area.of(c.id(), first.x(), first.z(), l.getBlockX(), l.getBlockZ());
@@ -324,18 +513,18 @@ final class Territories implements Listener, CommandExecutor {
         if (clash == null && hub != null && hub.getWorld() != null && hub.getWorld().getName().equals(world())
                 && a.meets(hub.getBlockX() - r, hub.getBlockZ() - r, hub.getBlockX() + r, hub.getBlockZ() + r)) clash = "";
         if (clash != null) {
-            sender.sendMessage("Not added: this area overlaps " + (clash.isEmpty() ? "the hub." : "the territory of " + clash + "."));
+            sender.sendMessage("Refusé : ce terrain chevauche " + (clash.isEmpty() ? "le hub." : "le territoire de " + clash + "."));
             return false;
         }
         if (areas.contains(a)) {
-            sender.sendMessage("Not added: " + a.campus() + " already has this area.");
+            sender.sendMessage("Refusé : " + a.campus() + " a déjà ce terrain.");
             return false;
         }
         List<TerritoryLayout.Area> now = new ArrayList<>(areas);
         now.add(a);
         if (!keep(sender, now)) return false;
         plugin.audit(sender, "added land to " + a.campus() + ": " + describe(a));
-        sender.sendMessage("Added to " + a.campus() + ": " + describe(a) + ", at every height. To undo, stand in it and type /campus territories remove");
+        sender.sendMessage("Ajouté à " + a.campus() + " : " + describe(a) + ", à toutes les hauteurs. Pour l'enlever : place-toi dedans, puis /admin, Territoires.");
         return true;
     }
 
@@ -345,7 +534,7 @@ final class Territories implements Listener, CommandExecutor {
         TerritoryLayout.Area in = null; // the last one added there
         if (p.getWorld().getName().equals(world())) for (TerritoryLayout.Area a : areas) if (a.meets(l.getBlockX(), l.getBlockZ(), l.getBlockX(), l.getBlockZ())) in = a;
         if (in == null) {
-            p.sendMessage("No added area here. A campus's original square cannot be removed.");
+            p.sendMessage("Aucun terrain ajouté ici. Le carré d'origine d'un campus ne peut pas être retiré.");
             return;
         }
         List<TerritoryLayout.Area> now = new ArrayList<>(areas);
@@ -353,14 +542,14 @@ final class Territories implements Listener, CommandExecutor {
         if (!keep(p, now)) return;
         shown.remove(p.getUniqueId());
         plugin.audit(p, "removed land from " + in.campus() + ": " + describe(in));
-        p.sendMessage("Removed from " + in.campus() + ": " + describe(in) + ". The blocks are untouched.");
+        p.sendMessage("Retiré à " + in.campus() + " : " + describe(in) + ". Les blocs n'ont pas bougé.");
     }
 
     private boolean keep(CommandSender sender, List<TerritoryLayout.Area> now) {
         YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
         y.set("areas", now.isEmpty() ? null : now.stream().map(TerritoryLayout.Area::toString).toList());
         if (!save(y)) {
-            sender.sendMessage("Could not save territories.yml.");
+            sender.sendMessage("Impossible d'enregistrer territories.yml.");
             return false;
         }
         areas = List.copyOf(now);
@@ -432,12 +621,14 @@ final class Territories implements Listener, CommandExecutor {
                 }
                 y.set("seed", seed);
                 y.set("areas", null); // they went with the old places
+                y.set("previous", null);
                 if (!save(y)) {
-                    sender.sendMessage("Could not save territories.yml.");
+                    sender.sendMessage("Impossible d'enregistrer territories.yml.");
                     return;
                 }
                 centers = Map.copyOf(placed);
                 areas = List.of();
+                moved.clear();
                 computeTerrain();
                 plugin.audit(sender, "generated campus territories (seed " + seed + ")");
                 sender.sendMessage("Done: /campus territories list shows them. Run /campus mark all to put each "
@@ -514,7 +705,7 @@ final class Territories implements Listener, CommandExecutor {
         corners.remove(event.getPlayer().getUniqueId());
         shown.remove(event.getPlayer().getUniqueId());
         UUID id = event.getPlayer().getUniqueId();
-        drawn.remove(id);
+        redraw(id);
         Set<Long> s = seen.remove(id);
         if (s != null && unsaved.remove(id)) plugin.async(() -> saveSeen(id, s));
     }
@@ -537,7 +728,25 @@ final class Territories implements Listener, CommandExecutor {
         return true;
     }
 
-    private final Set<UUID> drawn = new HashSet<>();
+    /** Something else to show on a map of the campuses, for the player who reads it. */
+    record Mark(String world, double x, double z, MapCursor.Type type, Component caption) {}
+
+    /** Makes a map of the campuses out of this one, with more on it. */
+    void show(MapView map, java.util.function.Function<Player, List<Mark>> marks) {
+        new ArrayList<>(map.getRenderers()).forEach(map::removeRenderer);
+        map.setTrackingPosition(false);
+        map.addRenderer(new Renderer(marks));
+    }
+
+    /** Which maps are up to date, for which players. */
+    private final Set<Drawn> drawn = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private record Drawn(UUID player, int map) {}
+
+    private void redraw(UUID player) {
+        drawn.removeIf(d -> d.player().equals(player));
+    }
+
     /** The landscape under the map, one biome colour per pixel, computed off the main thread. */
     private volatile Color[][] terrain;
 
@@ -611,8 +820,11 @@ final class Territories implements Listener, CommandExecutor {
     /** Draws the territories once per player (their own campus brighter), then moves the cursors every frame. */
     private final class Renderer extends MapRenderer {
 
-        Renderer() {
+        private final java.util.function.Function<Player, List<Mark>> marks;
+
+        Renderer(java.util.function.Function<Player, List<Mark>> marks) {
             super(true);
+            this.marks = marks;
         }
 
         @Override
@@ -623,7 +835,7 @@ final class Territories implements Listener, CommandExecutor {
             String mine = plugin.campusOf(player.getUniqueId());
             boolean all = seesAll(player);
             Set<Long> known = seen.get(player.getUniqueId());
-            if (drawn.add(player.getUniqueId())) {
+            if (drawn.add(new Drawn(player.getUniqueId(), map.getId()))) {
                 for (int px = 0; px < 128; px++) {
                     for (int pz = 0; pz < 128; pz++) {
                         int x = (int) (b[0] + (px + 0.5) * b[2]);
@@ -652,7 +864,15 @@ final class Territories implements Listener, CommandExecutor {
                 if (c == null) continue;
                 int[] p = pixel(e.getValue()[0], e.getValue()[1], b);
                 cursors.addCursor(new MapCursor((byte) p[0], (byte) p[1], (byte) 8, banner(c), true,
-                        Component.text(c.name())));
+                        marks == null ? Component.text(c.name()) : null));
+            }
+            if (marks != null) {
+                for (Mark m : marks.apply(player)) {
+                    if (!m.world().equals(world())) continue;
+                    int[] p = pixel((int) m.x(), (int) m.z(), b);
+                    cursors.addCursor(new MapCursor((byte) Math.max(-127, Math.min(127, p[0])), (byte) Math.max(-127, Math.min(127, p[1])),
+                            (byte) 8, m.type(), true, m.caption()));
+                }
             }
             if (player.getWorld().getName().equals(world())) {
                 Location l = player.getLocation();

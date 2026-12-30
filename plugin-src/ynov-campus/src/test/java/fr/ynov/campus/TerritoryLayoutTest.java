@@ -67,6 +67,13 @@ public final class TerritoryLayoutTest {
         check("nor on its added land", "bordeaux".equals(TerritoryLayout.clash(placed, added, r, TerritoryLayout.Area.of("x", -2200, 0, -2100, 1))));
         check("nor around the hub", "".equals(TerritoryLayout.clash(placed, added, r, TerritoryLayout.Area.of("bordeaux", -300, -116, -284, -116))));
 
+        int[] far = {60_000, 60_000};
+        check("a campus may move to free land", TerritoryLayout.taken(placed, added, r, "bordeaux", far[0], far[1]) == null);
+        check("or over its own old place", TerritoryLayout.taken(placed, added, r, "bordeaux", -1100, -86) == null);
+        check("not over another square, one block is enough", "bordeaux".equals(TerritoryLayout.taken(placed, List.of(), r, "x", -1014 + 1999, -86))
+                && !"bordeaux".equals(TerritoryLayout.taken(placed, List.of(), r, "x", -1014 + 2000, -86)));
+        check("nor over added land, one block is enough", TerritoryLayout.taken(Map.of(), added, r, "x", -3101, 0) == null && "bordeaux".equals(TerritoryLayout.taken(Map.of(), added, r, "x", -3099, 0)));
+
         TerritoryLayout.Rules tight = new TerritoryLayout.Rules(2000, 1000, 0, 0, 300, 2500, 3000, 0.8, 200);
         check("reports what it cannot place", TerritoryLayout.place(ids, Map.of(), 1L, tight, (x, z) -> true)
                 .containsKey("!failed"));

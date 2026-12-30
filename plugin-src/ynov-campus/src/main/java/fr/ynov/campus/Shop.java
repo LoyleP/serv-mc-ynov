@@ -71,9 +71,12 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
 
     record Stall(String id, String name, Villager.Profession profession) {}
 
-    /** One shop.yml item. Exactly one of material, choose, give, random or mystery says what the player gets. */
+    /**
+     * One shop.yml item. Exactly one of material, choose, give, random or mystery says what the player gets; custom is for the
+     * items that only exist here (the Airtag and its map), whose material is then just the picture.
+     */
     record Entry(ShopPricing.Item price, String stall, String name, Material material, List<Material> choose,
-                 List<Material> give, List<Material> random, boolean mystery, int amount, String limitPer,
+                 List<Material> give, List<Material> random, boolean mystery, String custom, int amount, String limitPer,
                  boolean limitServer, int limitMax) {
 
         Material icon() {
@@ -206,6 +209,8 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                 List<Material> give = materials(s, "give");
                 List<Material> random = materials(s, "random");
                 boolean myst = s.getBoolean("mystery");
+                String custom = s.getString("custom");
+                if (custom != null && plugin.airtags() == null) continue;
                 if (material == null && choose == null && give == null && random == null && !myst) {
                     bad.add(key);
                     continue;
@@ -214,7 +219,7 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                         s.isSet("sell") ? s.getInt("sell") : null, s.getString("speciality"), s.getBoolean("saturates"),
                         s.getBoolean("daily-rate"), s.getBoolean("golden-hour-discount"));
                 newEntries.add(new Entry(price, s.getString("stall", ""), s.getString("name", key), material, choose,
-                        give, random, myst, Math.max(1, s.getInt("amount", 1)), s.getString("limit.per", "day"),
+                        give, random, myst, custom, Math.max(1, s.getInt("amount", 1)), s.getString("limit.per", "day"),
                         "server".equals(s.getString("limit.scope")), s.getInt("limit.amount", 0)));
             }
         }
@@ -393,7 +398,9 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
         ItemMeta meta = item.getItemMeta();
         meta.displayName(Component.text(e.name(), NamedTextColor.WHITE).decoration(TextDecoration.ITALIC, false));
         List<Component> lore = new ArrayList<>();
-        lore.add(line("Lot de " + e.amount(), NamedTextColor.GRAY));
+        if (Airtags.TAG.equals(e.custom())) meta.setEnchantmentGlintOverride(true);
+        if (e.custom() != null) lore.addAll(Airtags.about(e.custom()));
+        else lore.add(line("Lot de " + e.amount(), NamedTextColor.GRAY));
         Integer buy = sellOnly ? null : pricing.buyPrice(e.price(), ctx);
         Integer sell = e.sellable() ? pricing.sellPrice(e.price(), ctx, sold) : null;
         if (buy != null) {
@@ -421,6 +428,7 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
         if (!inPicker && !sellOnly && e.choose() != null && e.material() == null) {
             lore.add(line("Clic : choisir une couleur", NamedTextColor.DARK_GRAY));
         } else {
+            if (Airtags.MAP.equals(e.custom())) lore.add(line("Clic gauche : la reprendre", NamedTextColor.DARK_GRAY));
             if (buy != null) lore.add(line("Clic gauche : acheter  ·  Shift : x4", NamedTextColor.DARK_GRAY));
             if (sell != null) lore.add(line("Clic droit : échanger  ·  Shift : tout", NamedTextColor.DARK_GRAY));
         }
@@ -475,6 +483,8 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
             sell(player, e, event.isShiftClick(), menu.stall);
         } else if (e.choose() != null && e.material() == null) {
             openColours(player, e);
+        } else if (Airtags.MAP.equals(e.custom())) {
+            plugin.airtags().replaceMap(player);
         } else {
             buy(player, e, event.isShiftClick() ? 4 : 1, null, menu.stall);
         }
@@ -497,6 +507,8 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
             for (int i = 0; i < weights.length; i++) sum += weights[i] = Math.max(0, mystery.get(i).weight());
             Tier t = mystery.get(ShopPricing.pickWeighted(weights, ThreadLocalRandom.current().nextInt(Math.max(1, sum))));
             out.add(t.items().get(ThreadLocalRandom.current().nextInt(t.items().size())).clone());
+        } else if (Airtags.TAG.equals(e.custom())) {
+            out.add(plugin.airtags().airtag(e.amount()));
         } else if (e.random() != null) {
             out.add(new ItemStack(e.random().get(ThreadLocalRandom.current().nextInt(e.random().size())), e.amount()));
         } else if (e.give() != null) {
@@ -529,6 +541,7 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
         List<ItemStack> give = new ArrayList<>();
         for (int i = 0; i < lots; i++) give.addAll(lot(e, chosen));
         if (give.isEmpty()) return;
+        if (Airtags.TAG.equals(e.custom()) && !plugin.airtags().hasMap(player)) give.add(plugin.airtags().map());
         if (!fits(player, give)) {
             player.sendMessage(plugin.msg("shop-full"));
             return;
@@ -1041,6 +1054,10 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
         event.getPlayer().sendMessage(plugin.msg("board-placed"));
     }
 
+    java.util.Collection<Stall> stalls() {
+        return stalls.values();
+    }
+
     // ---- /shop
 
     @Override
@@ -1072,7 +1089,7 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                 }
                 spawn = l;
                 plugin.audit(sender, "set the shop teleport at " + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ());
-                sender.sendMessage("Shop teleport set here (/campus shop tp).");
+                sender.sendMessage("On arrivera à la boutique ici.");
             }
             case "reload" -> {
                 sender.sendMessage(load());
@@ -1097,7 +1114,7 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                 Location l = player.getLocation();
                 plugin.audit(sender, "placed the " + stall.id() + " vendor at " + l.getBlockX() + " " + l.getBlockY()
                         + " " + l.getBlockZ());
-                sender.sendMessage("Vendor " + stall.name() + " placed here.");
+                sender.sendMessage("Vendeur " + stall.name() + " placé ici.");
             }
             case "remove" -> {
                 if (!(sender instanceof Player player)) return true;
@@ -1107,27 +1124,27 @@ final class Shop implements Listener, CommandExecutor, TabCompleter {
                         if (e.getPersistentDataContainer().has(boardKey)) {
                             e.remove();
                             plugin.audit(sender, "removed a price board");
-                            sender.sendMessage("Board removed.");
+                            sender.sendMessage("Panneau retiré.");
                             return true;
                         }
                     }
-                    sender.sendMessage("Look at a shop vendor (6 blocks max), or stand within 3 blocks of a board.");
+                    sender.sendMessage("Regarde un vendeur à moins de 6 blocs, ou place-toi à moins de 3 blocs d'un panneau.");
                     return true;
                 }
                 String stall = stallOf(target);
                 target.remove();
                 plugin.audit(sender, "removed the " + stall + " vendor");
-                sender.sendMessage("Vendor removed.");
+                sender.sendMessage("Vendeur retiré.");
             }
             case "board" -> {
                 if (!(sender instanceof Player player)) return true;
                 if (carrying.containsKey(player.getUniqueId())) {
-                    sender.sendMessage("You are already carrying a board: right-click to drop it first.");
+                    sender.sendMessage("Tu portes déjà un panneau : clic droit pour le poser d'abord.");
                     return true;
                 }
                 if (args.length > 1 && args[1].equalsIgnoreCase("move")) {
                     org.bukkit.entity.TextDisplay d = nearestBoard(player, 8);
-                    if (d == null) sender.sendMessage("No board within 8 blocks.");
+                    if (d == null) sender.sendMessage("Pas de panneau à moins de 8 blocs.");
                     else pickUp(player, d);
                     return true;
                 }

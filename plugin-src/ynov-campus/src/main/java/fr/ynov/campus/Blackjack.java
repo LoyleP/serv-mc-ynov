@@ -419,7 +419,7 @@ final class Blackjack extends CasinoGame implements Listener {
 
     private static Material color(Button b) {
         return switch (b) {
-            case BET_A, BET_B, BET_C -> Material.BROWN_CONCRETE;
+            case BET_A, BET_B, BET_C -> Material.BLUE_CONCRETE;
             case TRIAL -> Material.GRAY_CONCRETE;
             case LEAVE, STAY -> Material.RED_CONCRETE;
             case HIT -> Material.LIME_CONCRETE;
@@ -450,7 +450,7 @@ final class Blackjack extends CasinoGame implements Listener {
         t.pieces.forEach((b, x) -> {
             boolean on = usable(t, b);
             x.plate().setBlock((on ? color(b) : Material.GREEN_CONCRETE).createBlockData());
-            x.label().text(mm((on ? "<white><b>" : "<#9aae7c>") + label(b)));
+            x.label().text(mm((on ? "<white><b>" : "<#b4c79a>") + label(b)));
         });
         hover(t);
         info(t);
