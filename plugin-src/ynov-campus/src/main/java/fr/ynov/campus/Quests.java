@@ -137,6 +137,7 @@ final class Quests implements Listener, CommandExecutor, CampusEvents.ActionList
             player.sendMessage(plugin.msg("quest-done", "title", d.quest().title(),
                     "points", String.valueOf(d.quest().points()), "campus", c == null ? campus : c.name()));
             player.playSound(player.getLocation(), org.bukkit.Sound.ENTITY_PLAYER_LEVELUP, 0.6f, 1.2f);
+            if (plugin.coins() != null) plugin.coins().questDone(player, d.quest().id(), d.quest().points());
         }
     }
 

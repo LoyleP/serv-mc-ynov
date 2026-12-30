@@ -162,6 +162,10 @@ final class Moderation implements Listener, CommandExecutor {
         });
     }
 
+    ModerationStore store() {
+        return store;
+    }
+
     // ---------------------------------------------------------------- commands
 
     @Override
@@ -175,6 +179,7 @@ final class Moderation implements Listener, CommandExecutor {
             sender.sendMessage(plugin.msg("mod-no-permission"));
             return true;
         }
+        if (args.length == 0 && sender instanceof Player p && plugin.adminMenu().open(p, name)) return true;
         switch (name) {
             case "reports" -> reports(sender, args);
             case "mute" -> sanction(sender, args, ModerationStore.MUTE, true);
@@ -297,7 +302,7 @@ final class Moderation implements Listener, CommandExecutor {
         String[] p = r.location().split(" ");
         World w = p.length == 4 ? Bukkit.getWorld(p[0]) : null;
         if (w == null) return;
-        staff.teleportAsync(new Location(w, Integer.parseInt(p[1]) + 0.5, Integer.parseInt(p[2]),
+        OpCape.off(staff).teleportAsync(new Location(w, Integer.parseInt(p[1]) + 0.5, Integer.parseInt(p[2]),
                 Integer.parseInt(p[3]) + 0.5));
         plugin.audit(sender, "teleported to report #" + id);
     }
@@ -309,6 +314,7 @@ final class Moderation implements Listener, CommandExecutor {
         Player online = Bukkit.getPlayerExact(name);
         if (online != null) return new Target(online.getUniqueId(), online.getName(), online);
         UUID uuid = plugin.store().findUuid(name);
+        if (uuid == null) uuid = store.named(name);
         return uuid == null ? null : new Target(uuid, name, null);
     }
 

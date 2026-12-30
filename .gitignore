@@ -27,3 +27,5 @@ shared/ops.json
 *.secret
 *.pem
 id_*
+_nitroserv-backups/
+_nitro-test/

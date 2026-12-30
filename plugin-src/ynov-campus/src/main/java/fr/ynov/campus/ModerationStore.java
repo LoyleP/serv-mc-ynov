@@ -160,6 +160,17 @@ final class ModerationStore {
         return query("type = ?", type);
     }
 
+    /** Who was sanctioned under this name last, for players who left before choosing a campus. Null if nobody. */
+    UUID named(String name) throws SQLException {
+        try (Connection c = stores.get().connection(); PreparedStatement ps = c.prepareStatement(
+                "SELECT uuid FROM mod_sanctions WHERE LOWER(name) = LOWER(?) ORDER BY id DESC LIMIT 1")) {
+            ps.setString(1, name);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? UUID.fromString(rs.getString(1)) : null;
+            }
+        }
+    }
+
     List<Sanction> history(UUID uuid, int limit) throws SQLException {
         List<Sanction> out = new ArrayList<>();
         try (Connection c = stores.get().connection(); PreparedStatement ps = c.prepareStatement(
